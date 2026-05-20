@@ -35,7 +35,7 @@ class OrderStore {
     // 用户操作状态
     var activeStage: OrderingStage = .aiPrep
     var selectedPrepStyle: String = "샐러드용 (채썰기)"
-    var selectedRefObject: String = "종이컵 2개"
+    var selectedRefObject: String = "종이컵 (100g)"
     
     var cuttingMode: CuttingMode = .custom // Default to custom cutting for our step-by-step flow
     var thicknessMm: Float = 1.5    // mm, 1–20. Default 1.5mm (salad shredding range min)

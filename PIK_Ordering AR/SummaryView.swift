@@ -7,18 +7,51 @@ struct SummaryView: View {
     // Mock blockchain hash
     private let txHash = "0x" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     
+    // Animation states
+    @State private var iconScale: CGFloat = 0.0
+    @State private var iconRotation: Double = 0.0
+    @State private var showCheckmark = false
+    @State private var showConfetti = false
+    @State private var titleOpacity: Double = 0.0
+    @State private var cardOffset: CGFloat = 40
+    @State private var cardOpacity: Double = 0.0
+    @State private var pulseScale: CGFloat = 1.0
+    
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
-                    // Success Header
-                    VStack(spacing: 12) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 64))
-                            .foregroundStyle(Color.pikFresh)
-                        Text("주문이 준비되었습니다")
-                            .font(.title2)
-                            .fontWeight(.bold)
+                    // Celebration Header
+                    ZStack {
+                        // Confetti particle burst
+                        if showConfetti {
+                            ForEach(0..<20, id: \.self) { i in
+                                ConfettiParticle(index: i)
+                            }
+                        }
+                        
+                        VStack(spacing: 12) {
+                            // Animated icon with bounce + pulse
+                            ZStack {
+                                // Pulsing ring
+                                Circle()
+                                    .stroke(Color.pikFresh.opacity(0.3), lineWidth: 3)
+                                    .frame(width: 90, height: 90)
+                                    .scaleEffect(pulseScale)
+                                    .opacity(showCheckmark ? 0.6 : 0)
+                                
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 64))
+                                    .foregroundStyle(Color.pikFresh)
+                                    .scaleEffect(iconScale)
+                                    .rotationEffect(.degrees(iconRotation))
+                            }
+                            
+                            Text("장바구니에 담았습니다")
+                                .font(.title2)
+                                .fontWeight(.bold)
+                                .opacity(titleOpacity)
+                        }
                     }
                     .padding(.top, 32)
                     
@@ -53,6 +86,8 @@ struct SummaryView: View {
                     .padding(20)
                     .background(Color(uiColor: .systemGray6), in: RoundedRectangle(cornerRadius: 16))
                     .padding(.horizontal, 20)
+                    .offset(y: cardOffset)
+                    .opacity(cardOpacity)
                     
                     // Blockchain Badge Mock
                     VStack(alignment: .leading, spacing: 12) {
@@ -79,6 +114,8 @@ struct SummaryView: View {
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
                     }
                     .padding(.horizontal, 20)
+                    .offset(y: cardOffset)
+                    .opacity(cardOpacity)
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -89,6 +126,41 @@ struct SummaryView: View {
                     }
                 }
             }
+        }
+        .onAppear {
+            playCelebration()
+        }
+    }
+    
+    // MARK: - Celebration Animation Sequence
+    
+    private func playCelebration() {
+        // Phase 1: Icon springs in with rotation (0.0s)
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.5, blendDuration: 0)) {
+            iconScale = 1.0
+            iconRotation = 360
+            showCheckmark = true
+        }
+        
+        // Phase 2: Title fades in (0.3s)
+        withAnimation(.easeOut(duration: 0.4).delay(0.3)) {
+            titleOpacity = 1.0
+        }
+        
+        // Phase 3: Confetti burst (0.4s)
+        withAnimation(.easeOut(duration: 0.1).delay(0.4)) {
+            showConfetti = true
+        }
+        
+        // Phase 4: Cards slide up (0.5s)
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.7).delay(0.5)) {
+            cardOffset = 0
+            cardOpacity = 1.0
+        }
+        
+        // Phase 5: Continuous pulse on the icon ring
+        withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true).delay(0.8)) {
+            pulseScale = 1.3
         }
     }
     
@@ -101,6 +173,41 @@ struct SummaryView: View {
                 .fontWeight(.medium)
         }
         .font(.subheadline)
+    }
+}
+
+// MARK: - Confetti Particle
+
+struct ConfettiParticle: View {
+    let index: Int
+    @State private var offset: CGSize = .zero
+    @State private var opacity: Double = 1.0
+    @State private var rotation: Double = 0
+    
+    private let colors: [Color] = [.pikFresh, .pikAmber, .pikSage, .orange, .pink, .purple, .cyan]
+    private let shapes: [String] = ["circle.fill", "star.fill", "diamond.fill", "heart.fill"]
+    
+    var body: some View {
+        Image(systemName: shapes[index % shapes.count])
+            .font(.system(size: CGFloat.random(in: 6...12)))
+            .foregroundStyle(colors[index % colors.count])
+            .offset(offset)
+            .opacity(opacity)
+            .rotationEffect(.degrees(rotation))
+            .onAppear {
+                let angle = Double(index) / 20.0 * 360.0
+                let distance = CGFloat.random(in: 80...160)
+                let dx = cos(angle * .pi / 180) * distance
+                let dy = sin(angle * .pi / 180) * distance - 40
+                
+                withAnimation(.easeOut(duration: Double.random(in: 0.6...1.2))) {
+                    offset = CGSize(width: dx, height: dy)
+                    rotation = Double.random(in: -180...180)
+                }
+                withAnimation(.easeIn(duration: 0.8).delay(0.6)) {
+                    opacity = 0
+                }
+            }
     }
 }
 

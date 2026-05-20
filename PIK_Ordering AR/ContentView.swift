@@ -232,7 +232,7 @@ private extension ContentView {
                     VStack(spacing: 6) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
-                                ForEach(["종이컵 2개", "밥그릇", "카드", "500원 동전"], id: \.self) { ref in
+                                ForEach(["종이컵 (100g)", "밥그릇 (250g)", "카드", "500원 동전"], id: \.self) { ref in
                                     let isSelected = store.selectedRefObject == ref
                                     Button {
                                         withAnimation(.spring(duration: 0.25)) {
@@ -861,8 +861,8 @@ private extension ContentView {
     
     private func getRefIcon(for ref: String) -> String {
         switch ref {
-        case "종이컵 2개": return "🥛"
-        case "밥그릇": return "🥣"
+        case "종이컵 (100g)": return "🥛"
+        case "밥그릇 (250g)": return "🥣"
         case "카드": return "💳"
         case "500원 동전": return "🪙"
         default: return "📦"

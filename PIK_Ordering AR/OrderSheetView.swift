@@ -186,7 +186,7 @@ struct QuantityControl: View {
                 
                 // For MVP, just a simple stepper for weight
                 @Bindable var bindableStore = store
-                Stepper("중량 조절", value: $bindableStore.weightG, in: 50...1000, step: 50)
+                Stepper("중량 조절", value: $bindableStore.weightG, in: 50...1500, step: 50)
                     .padding(.top, 10)
             }
             .padding(20)
