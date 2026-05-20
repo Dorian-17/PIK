@@ -1,8 +1,10 @@
 //  ARViewContainer.swift
 //  AR_Text
 //
-//  Improved: tap-to-place + drag-to-reposition + pinch-to-scale
-//  Drop-in replacement — no other files need changing.
+//  Redesigned: 
+//  - Fully automatic center-focused placement (No manual gestures: Tap, Pan, and Pinch removed).
+//  - Locked to 1:1 real-world physical scale (100%).
+//  - Auto-slides to align perfectly with the horizontal surface at screen center in real time.
 
 import SwiftUI
 import RealityKit
@@ -40,22 +42,21 @@ struct ARViewContainer: UIViewRepresentable {
         arView.session.run(config)
 
         // --- Add Premium 3-Point Studio Lighting for AR ---
-        // Attaching to the camera ensures the object is always perfectly lit from the user's perspective
         let cameraAnchor = AnchorEntity(.camera)
         
-        // Key light (main illumination from top-right front)
+        // Key light
         let keyLight = DirectionalLight()
         keyLight.light.intensity = 2200
         keyLight.light.color = .white
         keyLight.look(at: [0, 0, -1], from: [0.6, 0.6, 0], relativeTo: nil)
         
-        // Fill light (softer fill illumination from top-left front to reduce shadows)
+        // Fill light
         let fillLight = DirectionalLight()
         fillLight.light.intensity = 1000
         fillLight.light.color = UIColor(red: 0.9, green: 0.95, blue: 1.0, alpha: 1.0)
         fillLight.look(at: [0, 0, -1], from: [-0.6, 0.3, 0], relativeTo: nil)
         
-        // Rim light (edge highlight from back-bottom to make the object pop)
+        // Rim light
         let rimLight = DirectionalLight()
         rimLight.light.intensity = 800
         rimLight.light.color = UIColor(red: 0.95, green: 0.95, blue: 1.0, alpha: 1.0)
@@ -66,10 +67,9 @@ struct ARViewContainer: UIViewRepresentable {
         cameraAnchor.addChild(rimLight)
         arView.scene.addAnchor(cameraAnchor)
         
-        // Store strong reference to prevent lighting garbage collection
         context.coordinator.cameraAnchor = cameraAnchor
 
-        // Coaching overlay guides the user to scan surfaces first
+        // Coaching overlay
         let coachingOverlay = ARCoachingOverlayView()
         coachingOverlay.session = arView.session
         coachingOverlay.goal = .horizontalPlane
@@ -82,40 +82,8 @@ struct ARViewContainer: UIViewRepresentable {
             coachingOverlay.heightAnchor.constraint(equalTo: arView.heightAnchor)
         ])
 
-        let pinch = UIPinchGestureRecognizer(
-            target: context.coordinator,
-            action: #selector(Coordinator.handlePinch(_:))
-        )
-        // Pan gesture for repositioning placed objects
-        let pan = UIPanGestureRecognizer(
-            target: context.coordinator,
-            action: #selector(Coordinator.handlePan(_:))
-        )
-        // Tap to place object at a specific tap location
-        let tap = UITapGestureRecognizer(
-            target: context.coordinator,
-            action: #selector(Coordinator.handleTap(_:))
-        )
-        // Double tap to reset scale back to 100% (1.0)
-        let doubleTap = UITapGestureRecognizer(
-            target: context.coordinator,
-            action: #selector(Coordinator.handleDoubleTap(_:))
-        )
-        doubleTap.numberOfTapsRequired = 2
-
-        // Set coordinator as the delegate to allow simultaneous gesture execution (smooth repositioning and scale)
-        pinch.delegate = context.coordinator
-        pan.delegate = context.coordinator
-        tap.delegate = context.coordinator
-        doubleTap.delegate = context.coordinator
-
-        // Prevent single tap from executing if double tap is in progress
-        tap.require(toFail: doubleTap)
-
-        arView.addGestureRecognizer(pinch)
-        arView.addGestureRecognizer(pan)
-        arView.addGestureRecognizer(tap)
-        arView.addGestureRecognizer(doubleTap)
+        // No interactive screen gestures (tap, drag, pinch, double tap removed) 
+        // to strictly lock the scale to 100% and enable purely automatic center locking.
 
         context.coordinator.arView = arView
         context.coordinator.setupObservers()
@@ -125,7 +93,7 @@ struct ARViewContainer: UIViewRepresentable {
     func updateUIView(_ uiView: ARView, context: Context) {
         let coord = context.coordinator
         coord.modelName = modelName
-        coord.currentScale = currentScale
+        coord.currentScale = 1.0 // Strictly lock to actual size (100%)
         
         let pieces = store.pieces
         let thickness = store.thicknessMm
@@ -151,7 +119,7 @@ struct ARViewContainer: UIViewRepresentable {
         if needsSlicesUpdate {
             coord.updateSlices(pieces: pieces, thicknessMm: thickness, mode: mode, stage: stage, style: style)
         }
-
+        
         if let name = modelName, coord.currentModelName != name {
             coord.loadModel(named: name)
             coord.currentModelName = name
@@ -162,7 +130,7 @@ struct ARViewContainer: UIViewRepresentable {
 
     // MARK: - Coordinator
 
-    class Coordinator: NSObject, ARSessionDelegate, UIGestureRecognizerDelegate {
+    class Coordinator: NSObject, ARSessionDelegate {
         var parent: ARViewContainer
         var arView: ARView?
         var modelName: String?
@@ -172,10 +140,10 @@ struct ARViewContainer: UIViewRepresentable {
         var baseEntityTemplate: ModelEntity?
         var currentSlices: [ModelEntity] = []
         var referenceEntities: [Entity] = []
-        var localLights: [Entity] = [] // Store local studio light entities to prevent duplication
+        var localLights: [Entity] = []
         var currentAnchor: AnchorEntity?
-        var cameraAnchor: AnchorEntity? // Strong reference to keep camera lighting persistent
-        var hasAttemptedAutoPlace = false // Prevent repetitive auto-place after '초기화'
+        var cameraAnchor: AnchorEntity?
+        var hasAttemptedAutoPlace = false 
         var cancellables = Set<AnyCancellable>()
         var isPlacingModel = false
 
@@ -187,14 +155,9 @@ struct ARViewContainer: UIViewRepresentable {
         var currentRef: String = "none"
         var currentWeight: Float = 1000.0
 
-        // Auto-scale and centering for AR placement
         var autoScale: Float = 1.0
         var maxDim: Float = 1.0
         var modelCenter: SIMD3<Float> = .zero
-
-        // Drag state for repositioning
-        var isDragging = false
-        var pinchStartScale: Float = 1.0
 
         init(_ parent: ARViewContainer) {
             self.parent = parent
@@ -206,26 +169,12 @@ struct ARViewContainer: UIViewRepresentable {
             NotificationCenter.default.addObserver(self, selector: #selector(resetScale), name: .resetScale, object: nil)
         }
 
-        // Enable simultaneous gesture recognition to prevent tap/double-tap conflicts and allow smooth interaction
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            if (gestureRecognizer is UITapGestureRecognizer && (gestureRecognizer as? UITapGestureRecognizer)?.numberOfTapsRequired == 2) ||
-               (otherGestureRecognizer is UITapGestureRecognizer && (otherGestureRecognizer as? UITapGestureRecognizer)?.numberOfTapsRequired == 2) {
-                return true
-            }
-            if (gestureRecognizer is UIPinchGestureRecognizer && otherGestureRecognizer is UIPanGestureRecognizer) ||
-               (gestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer is UIPinchGestureRecognizer) {
-                return true
-            }
-            return false
-        }
-
         @objc func clearAll() {
             if let currentAnchor {
                 arView?.scene.removeAnchor(currentAnchor)
             }
             currentAnchor = nil
             currentEntity = nil
-            // baseEntityTemplate = nil // Keep cached to prevent reload blackout & layout latency!
             currentSlices.removeAll()
             
             for refEntity in referenceEntities {
@@ -241,9 +190,8 @@ struct ARViewContainer: UIViewRepresentable {
             parent.hasPlacedObject = false
             parent.arState = .ready
             isPlacingModel = false
-            hasAttemptedAutoPlace = true // Prevent repetitive auto-place when clicking 초기화!
+            hasAttemptedAutoPlace = false // Reset so auto-place can trigger again upon next plane detection!
             
-            // Reset scale states to original scale
             self.currentScale = 1.0
             DispatchQueue.main.async {
                 self.parent.currentScale = 1.0
@@ -258,104 +206,9 @@ struct ARViewContainer: UIViewRepresentable {
             updateSliceTransforms(animated: true, duration: 0.3)
         }
 
-        // MARK: - Gesture Handlers
-
-        /// Tap → place object at tapped surface location.
-        @objc func handleTap(_ gesture: UITapGestureRecognizer) {
-            guard let arView, modelName != nil, !isPlacingModel else { return }
-
-            let location = gesture.location(in: arView)
-            let results = raycast(from: location, in: arView, allowEstimated: false)
-
-            if let result = results.first {
-                if parent.hasPlacedObject {
-                    // Already placed — move to tapped location
-                    moveObject(to: result.worldTransform)
-                } else {
-                    placeObject(at: result.worldTransform)
-                }
-            }
-        }
-
-        /// Pan → drag the placed object along the detected plane in real time.
-        @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
-            guard let arView,
-                  parent.hasPlacedObject,
-                  let anchor = currentAnchor else { return }
-
-            switch gesture.state {
-            case .began:
-                isDragging = true
-
-            case .changed:
-                guard isDragging else { return }
-                let location = gesture.location(in: arView)
-                let results = raycast(from: location, in: arView, allowEstimated: false)
-                if let result = results.first {
-                    // Smoothly interpolate position (0.3 mix factor) for premium responsive glide effect
-                    let targetPos = simd_make_float3(result.worldTransform.columns.3)
-                    let currentPos = anchor.position
-                    anchor.position = currentPos + (targetPos - currentPos) * Float(0.3)
-                }
-
-            case .ended, .cancelled:
-                isDragging = false
-
-            default:
-                break
-            }
-        }
-
-        @objc func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
-            guard parent.hasPlacedObject else { return }
-            
-            // Perform native, beautiful animated scale reset
-            resetScale()
-            
-            // Trigger medium haptic feedback
-            DispatchQueue.main.async {
-                let generator = UIImpactFeedbackGenerator(style: .medium)
-                generator.prepare()
-                generator.impactOccurred()
-            }
-        }
-
-        @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) {
-            guard !currentSlices.isEmpty else { return }
-
-            switch gesture.state {
-            case .began:
-                DispatchQueue.main.async {
-                    self.parent.isPinching = true
-                }
-            case .changed:
-                let scaleDelta = Float(gesture.scale) - 1.0
-                let dampenedDelta = scaleDelta * 0.25 // Natural 25% dampened zoom sensitivity
-                let factor = 1.0 + dampenedDelta
-                
-                let tempScale = max(0.5, min(2.0, currentScale * factor))
-                currentScale = tempScale
-                
-                updateSliceTransforms(animated: false)
-                
-                DispatchQueue.main.async {
-                    self.parent.currentScale = tempScale
-                }
-                gesture.scale = 1.0
-            case .ended, .cancelled, .failed:
-                DispatchQueue.main.async {
-                    self.parent.isPinching = false
-                }
-            default:
-                break
-            }
-        }
-
         // MARK: - Raycast Helper
 
-        /// Multi-strategy raycast — tries increasingly permissive queries so it
-        /// works even before ARKit has fully mapped the environment.
-        private func raycast(from point: CGPoint, in arView: ARView, allowEstimated: Bool = true) -> [ARRaycastResult] {
+        private func raycast(from point: CGPoint, in arView: ARView, allowEstimated: Bool = false) -> [ARRaycastResult] {
             var strategies: [(ARRaycastQuery.Target, ARRaycastQuery.TargetAlignment)] = [
                 (.existingPlaneGeometry, .horizontal),
                 (.existingPlaneInfinite, .horizontal)
@@ -366,7 +219,6 @@ struct ARViewContainer: UIViewRepresentable {
             for (target, alignment) in strategies {
                 let results = arView.raycast(from: point, allowing: target, alignment: alignment)
                 
-                // Filter out anomalous results (depths too close or > 5 meters away relative to camera) to prevent model disappearing or size jumps
                 let validResults = results.filter { result in
                     let pos = simd_make_float3(result.worldTransform.columns.3)
                     let cameraPos = arView.cameraTransform.translation
@@ -382,20 +234,18 @@ struct ARViewContainer: UIViewRepresentable {
         // MARK: - Placement / Movement
 
         func placeObject(at transform: simd_float4x4) {
-            guard let arView, let name = modelName else { return }
+            guard let arView, let name = modelName, !isPlacingModel else { return }
             isPlacingModel = true
             parent.arState = .placing
-            hasAttemptedAutoPlace = true // Prevent repetitive background auto-placement
+            hasAttemptedAutoPlace = true 
 
             Task {
                 do {
                     let template = try await ModelLoader.shared.loadModel(named: name)
                     await MainActor.run {
-                        // Force reset scale back to 1.0 upon new placement
                         self.currentScale = 1.0
                         self.parent.currentScale = 1.0
                         
-                        // Display model at its native USDZ 1:1 real-world scale
                         let bounds = template.visualBounds(relativeTo: template)
                         let maxDim = max(bounds.extents.x, max(bounds.extents.y, bounds.extents.z))
                         self.maxDim = maxDim > 0 ? maxDim : 1.0
@@ -418,13 +268,13 @@ struct ARViewContainer: UIViewRepresentable {
                         self.parent.arState = .placed
                         self.isPlacingModel = false
                         
-                        // Also make sure to update references immediately if active
                         self.updateReferenceObject(activeRef: self.parent.store.activeRef)
                     }
                 } catch {
                     await MainActor.run {
                         self.isPlacingModel = false
                         self.parent.arState = .ready
+                        self.hasAttemptedAutoPlace = false
                         print("AR placement load failed: \(error)")
                     }
                 }
@@ -445,11 +295,10 @@ struct ARViewContainer: UIViewRepresentable {
             let is4Quarter = !isWhole && currentStyle.contains("4등분")
 
             if is4Quarter && currentSlices.count >= 4 {
-                // Wedge mode: each wedge keeps its rotation; only scale and outward offset update.
                 let thicknessM = currentThickness / 1000.0
                 let pushDist = (0.005 + thicknessM * 0.5) * combinedScale
 
-                for i in 0..<min(4, currentSlices.count) {
+                for i in 0..<4 {
                     let wedge = currentSlices[i]
                     let centerAngle = Float.pi / 4 + Float(i) * .pi / 2
                     var targetTransform = wedge.transform
@@ -494,19 +343,16 @@ struct ARViewContainer: UIViewRepresentable {
         func updateSlices(pieces: Int, thicknessMm: Float, mode: CuttingMode, stage: OrderingStage, style: String) {
             guard let anchor = currentAnchor, let template = baseEntityTemplate else { return }
             
-            // Remove existing slices
             for slice in currentSlices {
                 slice.removeFromParent()
             }
             currentSlices.removeAll()
             
-            // Remove existing local lights to prevent light count scaling and duplicate entities
             for light in localLights {
                 light.removeFromParent()
             }
             localLights.removeAll()
             
-            // If we are in Stage 1 (AI Prep), always show exactly 1 whole cabbage at center
             let isWhole = (stage == .aiPrep)
             let is4Quarter = !isWhole && style.contains("4등분")
             let targetPieces = isWhole ? 1 : pieces
@@ -518,7 +364,6 @@ struct ARViewContainer: UIViewRepresentable {
             let combinedScale = currentScale * autoScale
 
             if is4Quarter {
-                // Procedural quarter-wedge geometry for 4등분 (replaces cloned templates).
                 let radius = max(bounds.extents.x, bounds.extents.z) / 2.0
                 let thicknessM = thicknessMm / 1000.0
                 let pushDist = (0.005 + thicknessM * 0.5) * combinedScale
@@ -527,25 +372,22 @@ struct ARViewContainer: UIViewRepresentable {
                     let wedge = CabbagePieceFactory.makeQuarterWedge(radius: radius, height: extentsY, template: baseEntityTemplate)
                     wedge.orientation = simd_quatf(angle: Float(i) * .pi / 2, axis: [0, 1, 0])
                     wedge.scale = SIMD3<Float>(repeating: combinedScale)
-                    wedge.position = .zero // start assembled at center
+                    wedge.position = .zero 
                     anchor.addChild(wedge)
                     currentSlices.append(wedge)
 
-                    // Animate outward along the wedge's centroid direction (45° + i*90°)
                     let centerAngle = Float.pi / 4 + Float(i) * .pi / 2
                     var targetTransform = wedge.transform
                     targetTransform.translation = SIMD3<Float>(cos(centerAngle) * pushDist, 0, sin(centerAngle) * pushDist)
                     wedge.move(to: targetTransform, relativeTo: wedge.parent, duration: 0.6, timingFunction: .easeInOut)
                 }
             } else {
-                // Calculate 3D offsets for non-quarter styles via the existing physics generator
                 let offsets = isWhole ? [SIMD3<Float>(0,0,0)] : PhysicsEngine.compute3DOffsets(count: targetPieces, thicknessMm: thicknessMm, style: style)
 
                 for i in 0..<targetPieces {
                     let slice = template.clone(recursive: true)
                     slice.scale = SIMD3<Float>(repeating: combinedScale)
 
-                    // Lift geometry up so its bottom sits perfectly on table surface (y = 0)
                     slice.position = SIMD3<Float>(
                         -modelCenter.x * combinedScale,
                         (-modelCenter.y + extentsY / 2) * combinedScale,
@@ -556,7 +398,6 @@ struct ARViewContainer: UIViewRepresentable {
                     anchor.addChild(slice)
                     currentSlices.append(slice)
 
-                    // Animate to target offset for natural slice-out effect
                     var targetTransform = slice.transform
                     if isWhole {
                         targetTransform.translation = basePos
@@ -567,13 +408,10 @@ struct ARViewContainer: UIViewRepresentable {
                 }
             }
             
-            // --- Inject Local Studio Lights to Highlight Model ---
-            // Add a soft omnidirectional light and a directional light attached directly to the anchor
-            // This ensures instant, glorious model lighting upon placement.
+            // --- Inject Local Studio Lights ---
             let localDirLight = DirectionalLight()
             localDirLight.light.intensity = 1800
             localDirLight.light.color = .white
-            // Look down slightly forward and right
             localDirLight.look(at: [0, -0.1, 0], from: [0.2, 0.4, 0.2], relativeTo: anchor)
             anchor.addChild(localDirLight)
             localLights.append(localDirLight)
@@ -594,7 +432,6 @@ struct ARViewContainer: UIViewRepresentable {
         }
         
         func updateReferenceObject(activeRef: String) {
-            // Remove existing reference entities
             for refEntity in referenceEntities {
                 refEntity.removeFromParent()
             }
@@ -603,13 +440,11 @@ struct ARViewContainer: UIViewRepresentable {
             guard let anchor = currentAnchor else { return }
             
             if activeRef == "종이컵 2개" {
-                // Generate 2 cylindrical paper cups programmatically
-                let mesh = MeshResource.generateCylinder(height: 0.08, radius: 0.035) // height 8cm, radius 3.5cm
+                let mesh = MeshResource.generateCylinder(height: 0.08, radius: 0.035) 
                 let material = SimpleMaterial(color: UIColor.white, roughness: 0.8, isMetallic: false)
                 
-                // Place 2 cups side-by-side on the left side of the cabbage
                 let cup1 = ModelEntity(mesh: mesh, materials: [material])
-                cup1.position = SIMD3<Float>(-0.12, 0.04, -0.04) // sits perfectly on the desk (y = 0.04)
+                cup1.position = SIMD3<Float>(-0.12, 0.04, -0.04) 
                 
                 let cup2 = ModelEntity(mesh: mesh, materials: [material])
                 cup2.position = SIMD3<Float>(-0.12, 0.04, 0.04)
@@ -620,34 +455,31 @@ struct ARViewContainer: UIViewRepresentable {
                 referenceEntities.append(cup2)
                 
             } else if activeRef == "500원 동전" {
-                // Generate 500-Won coin: diameter 26.5mm, thickness 2mm
                 let mesh = MeshResource.generateCylinder(height: 0.002, radius: 0.01325)
                 let material = SimpleMaterial(color: UIColor(red: 0.85, green: 0.85, blue: 0.85, alpha: 1.0), roughness: 0.1, isMetallic: true)
                 
                 let coin = ModelEntity(mesh: mesh, materials: [material])
-                coin.position = SIMD3<Float>(-0.09, 0.001, 0.0) // sits perfectly on the desk (y = 0.001)
+                coin.position = SIMD3<Float>(-0.09, 0.001, 0.0) 
                 
                 anchor.addChild(coin)
                 referenceEntities.append(coin)
                 
             } else if activeRef == "카드" {
-                // Generate Credit Card: 85.6mm x 54mm, thickness 1mm
                 let mesh = MeshResource.generateBox(width: 0.0856, height: 0.001, depth: 0.054)
                 let material = SimpleMaterial(color: UIColor(red: 0.15, green: 0.2, blue: 0.35, alpha: 0.8), roughness: 0.3, isMetallic: false)
                 
                 let card = ModelEntity(mesh: mesh, materials: [material])
-                card.position = SIMD3<Float>(-0.11, 0.0005, 0.0) // sits perfectly on the desk (y = 0.0005)
+                card.position = SIMD3<Float>(-0.11, 0.0005, 0.0) 
                 
                 anchor.addChild(card)
                 referenceEntities.append(card)
                 
             } else if activeRef == "밥그릇" {
-                // Generate Rice Bowl: height 6cm, radius 5.5cm (11cm diameter)
                 let mesh = MeshResource.generateCylinder(height: 0.06, radius: 0.055)
                 let material = SimpleMaterial(color: UIColor(red: 0.94, green: 0.94, blue: 0.94, alpha: 1.0), roughness: 0.2, isMetallic: false)
                 
                 let bowl = ModelEntity(mesh: mesh, materials: [material])
-                bowl.position = SIMD3<Float>(-0.15, 0.03, 0.0) // sits perfectly on the desk (y = 0.03)
+                bowl.position = SIMD3<Float>(-0.15, 0.03, 0.0) 
                 
                 anchor.addChild(bowl)
                 referenceEntities.append(bowl)
@@ -656,7 +488,11 @@ struct ARViewContainer: UIViewRepresentable {
 
         func moveObject(to transform: simd_float4x4) {
             guard let anchor = currentAnchor else { return }
-            anchor.position = simd_make_float3(transform.columns.3)
+            
+            // Premium smooth glide interpolation towards screen center intersection on the plane
+            let targetPos = simd_make_float3(transform.columns.3)
+            let currentPos = anchor.position
+            anchor.position = currentPos + (targetPos - currentPos) * Float(0.25)
         }
 
         // MARK: - ARSessionDelegate
@@ -668,20 +504,24 @@ struct ARViewContainer: UIViewRepresentable {
                     parent.arState = .ready
                 }
                 
-                // Require a sufficiently mapped horizontal plane (≥15cm×15cm) before auto-placing.
-                // Small, newly detected planes are unstable and cause positional drift as LiDAR refines.
-                let hasStablePlane = frame.anchors.contains(where: { anchor in
-                    if let planeAnchor = anchor as? ARPlaneAnchor {
-                        return planeAnchor.alignment == .horizontal
-                            && planeAnchor.extent.x > 0.15
-                            && planeAnchor.extent.z > 0.15
+                guard let arView, modelName != nil else { return }
+                let centerPoint = CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)
+                
+                // Track stable horizontal plane using LiDAR or mapped surface
+                let results = raycast(from: centerPoint, in: arView, allowEstimated: false)
+                
+                if let result = results.first {
+                    if !parent.hasPlacedObject {
+                        // 1. Auto-Place when a valid horizontal surface enters the screen center
+                        if !isPlacingModel && !hasAttemptedAutoPlace {
+                            placeObject(at: result.worldTransform)
+                        }
+                    } else {
+                        // 2. Center-Locked Tracking: keeps the model strictly centered on the surface matching the lens reticle
+                        moveObject(to: result.worldTransform)
                     }
-                    return false
-                })
-
-                if hasStablePlane && !parent.hasPlacedObject && modelName != nil && !isPlacingModel {
-                    tryAutoPlace()
                 }
+                
             case .limited(let reason):
                 parent.arState = reason == .initializing ? .initializing : .detectingPlanes
             case .notAvailable:
@@ -691,23 +531,8 @@ struct ARViewContainer: UIViewRepresentable {
             }
         }
 
-        private func tryAutoPlace() {
-            guard !hasAttemptedAutoPlace else { return }
-            guard let arView else { return }
-            isPlacingModel = true
-            let center = CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)
-            let results = raycast(from: center, in: arView, allowEstimated: false)
-            if let result = results.first {
-                hasAttemptedAutoPlace = true
-                placeObject(at: result.worldTransform)
-            } else {
-                isPlacingModel = false
-            }
-        }
-
-        // Legacy single-arg loadModel kept for compatibility with ContentView's model-change path
         func loadModel(named name: String) {
-            // No-op: actual loading happens at placement time
+            // No-op: dynamically handled by lazy stream
         }
     }
 }

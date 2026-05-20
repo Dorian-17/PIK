@@ -147,8 +147,8 @@ enum CabbagePieceFactory {
                 decode: nil, shouldInterpolate: true,
                 intent: .defaultIntent
             ),
-            let tex = try? TextureResource.generate(from: cgImage,
-                                                    options: .init(semantic: .color))
+            let tex = try? TextureResource(image: cgImage,
+                                          options: .init(semantic: .color))
         else {
             // Graceful fallback if texture generation fails
             return SimpleMaterial(
@@ -158,8 +158,8 @@ enum CabbagePieceFactory {
         }
 
         var mat = PhysicallyBasedMaterial()
-        mat.baseColor = .init(tint: .white, texture: tex)
-        mat.roughness = .float(0.55)
+        mat.baseColor = .init(tint: .white, texture: .init(tex))
+        mat.roughness = .init(floatLiteral: 0.55)
         return mat
     }
 
