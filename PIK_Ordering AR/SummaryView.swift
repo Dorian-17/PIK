@@ -27,20 +27,19 @@ struct SummaryView: View {
                         Text("주문 상세")
                             .font(.headline)
                         
-                        detailRow(title: "상품", value: "신선 오이 (100% Pako 유기농)")
-                        detailRow(title: "처리 방식", value: store.cuttingMode == .basic ? "기본 컷팅" : "맞춤 컷팅")
+                        detailRow(title: "상품", value: "유기농 신선 양배추 (Pako Farms)")
+                        detailRow(title: "손질 방식", value: store.selectedPrepStyle)
                         
-                        if store.cuttingMode == .custom {
-                            detailRow(title: "두께", value: "\(String(format: "%.1f", store.thicknessMm)) mm")
-                            detailRow(title: "총 중량", value: "\(Int(store.weightG)) g")
-                            detailRow(title: "예상 조각 수", value: "\(store.pieces) 조각")
-                            detailRow(title: "예상 칼로리", value: "\(store.calories) kcal")
-                        }
+                        detailRow(title: "두께 설정", value: "\(String(format: "%.1f", store.thicknessMm)) mm")
+                        detailRow(title: "총 중량", value: "\(Int(store.weightG)) g")
+                        detailRow(title: "크기 환산", value: "\(String(format: "%.2f", store.headsFraction)) 통")
+                        detailRow(title: "예상 분량", value: "\(store.servings) 인분")
+                        detailRow(title: "예상 칼로리", value: "\(store.calories) kcal")
                         
                         Divider().padding(.vertical, 8)
                         
-                        // Price calculation (Mock logic: 4.5 won per gram)
-                        let price = Int(store.weightG * 4.5)
+                        // Price calculation (Mock logic: 3.5 won per gram)
+                        let price = Int(store.weightG * 3.5)
                         HStack {
                             Text("총 결제 금액")
                                 .font(.headline)

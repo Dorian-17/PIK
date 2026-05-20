@@ -58,8 +58,10 @@ struct ObjectViewContainer: UIViewRepresentable {
             action: #selector(Coordinator.handleDoubleTap(_:))
         )
         doubleTap.numberOfTapsRequired = 2
-        // Pan only fires if double-tap fails, preventing conflict
-        pan.require(toFail: doubleTap)
+        
+        pan.delegate = context.coordinator
+        pinch.delegate = context.coordinator
+        doubleTap.delegate = context.coordinator
         
         arView.addGestureRecognizer(pan)
         arView.addGestureRecognizer(pinch)
@@ -89,7 +91,7 @@ struct ObjectViewContainer: UIViewRepresentable {
     // MARK: - Coordinator
 
     @MainActor
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: ObjectViewContainer
         var arView: ARView?
         var modelName: String?
@@ -187,6 +189,12 @@ struct ObjectViewContainer: UIViewRepresentable {
             }
         }
 
+        // UIGestureRecognizerDelegate
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // Allow simultaneous recognition for smooth user experience without gesture blocking
+            return true
+        }
+
         @objc func handlePinch(_ gesture: UIPinchGestureRecognizer) {
             switch gesture.state {
             case .began:
@@ -196,9 +204,12 @@ struct ObjectViewContainer: UIViewRepresentable {
             case .changed:
                 // Multiply incrementally and reset to 1 each frame —
                 // this ensures the model scales from its own center, not the pinch midpoint
-                let proposed = currentUserScale * Float(gesture.scale)
-                let clamped  = min(max(proposed, 0.25), 4.0)
-                gesture.scale = 1   // reset so next delta is always incremental
+                let scaleDelta = Float(gesture.scale) - 1.0
+                let dampenedDelta = scaleDelta * 0.25 // Natural 25% dampened zoom sensitivity
+                let factor = 1.0 + dampenedDelta
+                let proposed = currentUserScale * factor
+                let clamped  = min(max(proposed, 0.5), 2.0)
+                gesture.scale = 1.0   // reset so next delta is always incremental
                 applyScale(clamped)
                 currentUserScale = clamped
                 parent.currentScale = clamped   // push to SwiftUI binding for scale indicator
@@ -211,6 +222,11 @@ struct ObjectViewContainer: UIViewRepresentable {
         }
 
         @objc func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
+            // Trigger a premium medium haptic vibration
+            let generator = UIImpactFeedbackGenerator(style: .medium)
+            generator.prepare()
+            generator.impactOccurred()
+            
             resetToDefault()
         }
 
