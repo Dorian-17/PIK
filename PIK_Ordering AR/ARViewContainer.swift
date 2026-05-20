@@ -330,10 +330,10 @@ struct ARViewContainer: UIViewRepresentable {
                 }
             case .changed:
                 let scaleDelta = Float(gesture.scale) - 1.0
-                let dampenedDelta = scaleDelta * 0.08 // Incredibly smooth 8% dampened incremental zoom sensitivity
+                let dampenedDelta = scaleDelta * 0.25 // Natural 25% dampened zoom sensitivity
                 let factor = 1.0 + dampenedDelta
                 
-                let tempScale = max(0.3, min(3.0, currentScale * factor))
+                let tempScale = max(0.5, min(2.0, currentScale * factor))
                 currentScale = tempScale
                 
                 updateSliceTransforms(animated: false)
@@ -395,14 +395,11 @@ struct ARViewContainer: UIViewRepresentable {
                         self.currentScale = 1.0
                         self.parent.currentScale = 1.0
                         
-                        // Normalize the model size to exactly 1:1 real-world physical representation relative to the template itself
+                        // Display model at its native USDZ 1:1 real-world scale
                         let bounds = template.visualBounds(relativeTo: template)
                         let maxDim = max(bounds.extents.x, max(bounds.extents.y, bounds.extents.z))
                         self.maxDim = maxDim > 0 ? maxDim : 1.0
-                        
-                        let weightScale = pow(Float(self.parent.store.weightG) / 1000.0, 1.0 / 3.0)
-                        // Adjusted base 1kg cabbage diameter to a highly realistic 19cm (0.19m) to match real-world cabbage dimensions
-                        self.autoScale = (0.19 * weightScale) / self.maxDim
+                        self.autoScale = 1.0
                         self.modelCenter = bounds.center
                         
                         self.baseEntityTemplate = template
@@ -436,36 +433,56 @@ struct ARViewContainer: UIViewRepresentable {
         
         func updateSliceTransforms(animated: Bool = false, duration: TimeInterval = 0.3) {
             guard !currentSlices.isEmpty, let template = baseEntityTemplate else { return }
-            
+
             let bounds = template.visualBounds(relativeTo: template)
             let extentsY = bounds.extents.y
-            
-            let weightScale = pow(Float(parent.store.weightG) / 1000.0, 1.0 / 3.0)
-            // Adjusted base 1kg cabbage diameter to a highly realistic 19cm (0.19m) to match real-world cabbage dimensions
-            self.autoScale = (0.19 * weightScale) / maxDim
-            
+
+            self.autoScale = 1.0
             let combinedScale = currentScale * autoScale
             let newScale = SIMD3<Float>(repeating: combinedScale)
-            
+
             let isWhole = (currentStage == .aiPrep)
+            let is4Quarter = !isWhole && currentStyle.contains("4등분")
+
+            if is4Quarter && currentSlices.count >= 4 {
+                // Wedge mode: each wedge keeps its rotation; only scale and outward offset update.
+                let thicknessM = currentThickness / 1000.0
+                let pushDist = (0.005 + thicknessM * 0.5) * combinedScale
+
+                for i in 0..<min(4, currentSlices.count) {
+                    let wedge = currentSlices[i]
+                    let centerAngle = Float.pi / 4 + Float(i) * .pi / 2
+                    var targetTransform = wedge.transform
+                    targetTransform.scale = newScale
+                    targetTransform.translation = SIMD3<Float>(cos(centerAngle) * pushDist, 0, sin(centerAngle) * pushDist)
+
+                    if animated {
+                        wedge.move(to: targetTransform, relativeTo: wedge.parent, duration: duration, timingFunction: .easeOut)
+                    } else {
+                        wedge.transform = targetTransform
+                    }
+                }
+                return
+            }
+
             let targetPieces = isWhole ? 1 : currentPieces
             let offsets = isWhole ? [SIMD3<Float>(0,0,0)] : PhysicsEngine.compute3DOffsets(count: targetPieces, thicknessMm: currentThickness, style: currentStyle)
-            
+
             for i in 0..<min(currentSlices.count, targetPieces) {
                 let slice = currentSlices[i]
-                
+
                 let basePos = SIMD3<Float>(
                     -modelCenter.x * combinedScale,
                     (-modelCenter.y + extentsY / 2) * combinedScale,
                     -modelCenter.z * combinedScale
                 )
-                
+
                 let targetPos = basePos + (isWhole ? .zero : offsets[i])
-                
+
                 var targetTransform = slice.transform
                 targetTransform.scale = newScale
                 targetTransform.translation = targetPos
-                
+
                 if animated {
                     slice.move(to: targetTransform, relativeTo: slice.parent, duration: duration, timingFunction: .easeOut)
                 } else {
@@ -491,43 +508,63 @@ struct ARViewContainer: UIViewRepresentable {
             
             // If we are in Stage 1 (AI Prep), always show exactly 1 whole cabbage at center
             let isWhole = (stage == .aiPrep)
+            let is4Quarter = !isWhole && style.contains("4등분")
             let targetPieces = isWhole ? 1 : pieces
-            
-            // Calculate 3D offsets using the cabbage-specific offsets generator
-            let offsets = isWhole ? [SIMD3<Float>(0,0,0)] : PhysicsEngine.compute3DOffsets(count: targetPieces, thicknessMm: thicknessMm, style: style)
-            
+
             let bounds = template.visualBounds(relativeTo: template)
             let extentsY = bounds.extents.y
-            
-            let weightScale = pow(Float(parent.store.weightG) / 1000.0, 1.0 / 3.0)
-            // Adjusted base 1kg cabbage diameter to a highly realistic 19cm (0.19m) to match real-world cabbage dimensions
-            self.autoScale = (0.19 * weightScale) / maxDim
+
+            self.autoScale = 1.0
             let combinedScale = currentScale * autoScale
-            
-            for i in 0..<targetPieces {
-                let slice = template.clone(recursive: true)
-                slice.scale = SIMD3<Float>(repeating: combinedScale)
-                
-                // Lift geometry up so its bottom sits perfectly on table surface (y = 0)
-                slice.position = SIMD3<Float>(
-                    -modelCenter.x * combinedScale,
-                    (-modelCenter.y + extentsY / 2) * combinedScale,
-                    -modelCenter.z * combinedScale
-                )
-                let basePos = slice.position
-                
-                anchor.addChild(slice)
-                currentSlices.append(slice)
-                
-                // Animate to target offset for natural slice-out effect
-                var targetTransform = slice.transform
-                
-                if isWhole {
-                    targetTransform.translation = basePos
-                } else {
-                    targetTransform.translation = basePos + offsets[i]
+
+            if is4Quarter {
+                // Procedural quarter-wedge geometry for 4등분 (replaces cloned templates).
+                let radius = max(bounds.extents.x, bounds.extents.z) / 2.0
+                let thicknessM = thicknessMm / 1000.0
+                let pushDist = (0.005 + thicknessM * 0.5) * combinedScale
+
+                for i in 0..<4 {
+                    let wedge = CabbagePieceFactory.makeQuarterWedge(radius: radius, height: extentsY, template: baseEntityTemplate)
+                    wedge.orientation = simd_quatf(angle: Float(i) * .pi / 2, axis: [0, 1, 0])
+                    wedge.scale = SIMD3<Float>(repeating: combinedScale)
+                    wedge.position = .zero // start assembled at center
+                    anchor.addChild(wedge)
+                    currentSlices.append(wedge)
+
+                    // Animate outward along the wedge's centroid direction (45° + i*90°)
+                    let centerAngle = Float.pi / 4 + Float(i) * .pi / 2
+                    var targetTransform = wedge.transform
+                    targetTransform.translation = SIMD3<Float>(cos(centerAngle) * pushDist, 0, sin(centerAngle) * pushDist)
+                    wedge.move(to: targetTransform, relativeTo: wedge.parent, duration: 0.6, timingFunction: .easeInOut)
                 }
-                slice.move(to: targetTransform, relativeTo: slice.parent, duration: 0.6, timingFunction: .easeInOut)
+            } else {
+                // Calculate 3D offsets for non-quarter styles via the existing physics generator
+                let offsets = isWhole ? [SIMD3<Float>(0,0,0)] : PhysicsEngine.compute3DOffsets(count: targetPieces, thicknessMm: thicknessMm, style: style)
+
+                for i in 0..<targetPieces {
+                    let slice = template.clone(recursive: true)
+                    slice.scale = SIMD3<Float>(repeating: combinedScale)
+
+                    // Lift geometry up so its bottom sits perfectly on table surface (y = 0)
+                    slice.position = SIMD3<Float>(
+                        -modelCenter.x * combinedScale,
+                        (-modelCenter.y + extentsY / 2) * combinedScale,
+                        -modelCenter.z * combinedScale
+                    )
+                    let basePos = slice.position
+
+                    anchor.addChild(slice)
+                    currentSlices.append(slice)
+
+                    // Animate to target offset for natural slice-out effect
+                    var targetTransform = slice.transform
+                    if isWhole {
+                        targetTransform.translation = basePos
+                    } else {
+                        targetTransform.translation = basePos + offsets[i]
+                    }
+                    slice.move(to: targetTransform, relativeTo: slice.parent, duration: 0.6, timingFunction: .easeInOut)
+                }
             }
             
             // --- Inject Local Studio Lights to Highlight Model ---
@@ -631,16 +668,18 @@ struct ARViewContainer: UIViewRepresentable {
                     parent.arState = .ready
                 }
                 
-                // Only trigger auto-placement once at least one real horizontal plane anchor has been found by LiDAR/optical tracking.
-                // This ensures we place the cabbage on a high-fidelity physical desk surface instead of an early floaty estimated plane.
-                let hasHorizontalPlane = frame.anchors.contains(where: { anchor in
+                // Require a sufficiently mapped horizontal plane (≥15cm×15cm) before auto-placing.
+                // Small, newly detected planes are unstable and cause positional drift as LiDAR refines.
+                let hasStablePlane = frame.anchors.contains(where: { anchor in
                     if let planeAnchor = anchor as? ARPlaneAnchor {
                         return planeAnchor.alignment == .horizontal
+                            && planeAnchor.extent.x > 0.15
+                            && planeAnchor.extent.z > 0.15
                     }
                     return false
                 })
-                
-                if hasHorizontalPlane && !parent.hasPlacedObject && modelName != nil && !isPlacingModel {
+
+                if hasStablePlane && !parent.hasPlacedObject && modelName != nil && !isPlacingModel {
                     tryAutoPlace()
                 }
             case .limited(let reason):

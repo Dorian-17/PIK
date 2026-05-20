@@ -18,7 +18,7 @@ struct ScaleIndicator: View {
             Text(String(format: "%.0f%%", scale * 100))
                 .font(.system(size: 14, weight: .bold, design: .rounded))
                 .contentTransition(.numericText())
-                .animation(.spring(duration: 0.25), value: scale)
+                .animation(.easeInOut(duration: 0.4), value: scale)
         }
         .foregroundStyle(isObjectMode ? .white : .white)
         .padding(.horizontal, 14)

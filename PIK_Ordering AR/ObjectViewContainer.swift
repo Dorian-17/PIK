@@ -205,10 +205,10 @@ struct ObjectViewContainer: UIViewRepresentable {
                 // Multiply incrementally and reset to 1 each frame —
                 // this ensures the model scales from its own center, not the pinch midpoint
                 let scaleDelta = Float(gesture.scale) - 1.0
-                let dampenedDelta = scaleDelta * 0.08 // Premium 8% dampened zoom sensitivity
+                let dampenedDelta = scaleDelta * 0.25 // Natural 25% dampened zoom sensitivity
                 let factor = 1.0 + dampenedDelta
                 let proposed = currentUserScale * factor
-                let clamped  = min(max(proposed, 0.3), 3.0)
+                let clamped  = min(max(proposed, 0.5), 2.0)
                 gesture.scale = 1.0   // reset so next delta is always incremental
                 applyScale(clamped)
                 currentUserScale = clamped

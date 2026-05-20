@@ -216,7 +216,7 @@ private extension ContentView {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 20)
+            .padding(.top, 8)
             
             // Status bar (Only show during scanning or placing, hide once placed to prevent clutter)
             VStack(spacing: 8) {
@@ -898,10 +898,10 @@ private extension ContentView {
 
     var prepStyles: [PrepStyleOption] {
         [
-            PrepStyleOption(name: "샐러드용 (채썰기)", icon: "🥗", subtext: "추천: 1.5 - 2.5mm", description: "신선하고 아삭한 식감의 샐러드 전용 얇은 채썰기", defaultThickness: 2.0),
+            PrepStyleOption(name: "샐러드용 (채썰기)", icon: "🥗", subtext: "추천: 1.5 - 2.5mm", description: "신선하고 아삭한 식감의 샐러드 전용 얇은 채썰기", defaultThickness: 1.5),
             PrepStyleOption(name: "찌개/쌈용 (4등분)", icon: "🍲", subtext: "추천: 15.0 - 20.0mm", description: "깊은 국물과 쌈 싸먹기 좋은 큼직한 4등분 컷팅", defaultThickness: 15.0),
-            PrepStyleOption(name: "볶음용 (네모썰기)", icon: "🍳", subtext: "추천: 8.0 - 12.0mm", description: "볶음 요리에 알맞은 식감을 내는 한입 크기 네모썰기", defaultThickness: 10.0),
-            PrepStyleOption(name: "볶음밥용 (다지기)", icon: "🍚", subtext: "추천: 3.0 - 5.0mm", description: "고소한 볶음밥과 만두소용 곱게 다진 컷팅", defaultThickness: 4.0)
+            PrepStyleOption(name: "볶음용 (네모썰기)", icon: "🍳", subtext: "추천: 8.0 - 12.0mm", description: "볶음 요리에 알맞은 식감을 내는 한입 크기 네모썰기", defaultThickness: 8.0),
+            PrepStyleOption(name: "볶음밥용 (다지기)", icon: "🍚", subtext: "추천: 3.0 - 5.0mm", description: "고소한 볶음밥과 만두소용 곱게 다진 컷팅", defaultThickness: 3.0)
         ]
     }
     

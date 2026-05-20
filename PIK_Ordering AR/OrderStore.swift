@@ -38,7 +38,7 @@ class OrderStore {
     var selectedRefObject: String = "종이컵 2개"
     
     var cuttingMode: CuttingMode = .custom // Default to custom cutting for our step-by-step flow
-    var thicknessMm: Float = 2.0    // mm, 1–20. Default 2mm for salad shredding
+    var thicknessMm: Float = 1.5    // mm, 1–20. Default 1.5mm (salad shredding range min)
     var weightG: Float = 200.0      // grams (primary weight input, default 200g)
     
     // AR 参照物 (mapped to selectedRefObject in stage 4)
