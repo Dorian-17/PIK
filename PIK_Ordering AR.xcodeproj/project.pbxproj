@@ -7,13 +7,13 @@
 	objects = {
 
 /* Begin PBXFileReference section */
-		98CA58502FA267E30018EDE6 /* AR_Text.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AR_Text.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		98992E782FBC27F600968158 /* PIK_Ordering AR.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "PIK_Ordering AR.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		98CA58522FA267E30018EDE6 /* AR_Text */ = {
+		98CA58522FA267E30018EDE6 /* PIK_Ordering AR */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = AR_Text;
+			path = "PIK_Ordering AR";
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -32,25 +32,17 @@
 		98CA58472FA267E30018EDE6 = {
 			isa = PBXGroup;
 			children = (
-				98CA58522FA267E30018EDE6 /* AR_Text */,
-				98CA58512FA267E30018EDE6 /* Products */,
+				98CA58522FA267E30018EDE6 /* PIK_Ordering AR */,
+				98992E782FBC27F600968158 /* PIK_Ordering AR.app */,
 			);
-			sourceTree = "<group>";
-		};
-		98CA58512FA267E30018EDE6 /* Products */ = {
-			isa = PBXGroup;
-			children = (
-				98CA58502FA267E30018EDE6 /* AR_Text.app */,
-			);
-			name = Products;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		98CA584F2FA267E30018EDE6 /* AR_Text */ = {
+		98CA584F2FA267E30018EDE6 /* PIK_Ordering AR */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 98CA585B2FA267E40018EDE6 /* Build configuration list for PBXNativeTarget "AR_Text" */;
+			buildConfigurationList = 98CA585B2FA267E40018EDE6 /* Build configuration list for PBXNativeTarget "PIK_Ordering AR" */;
 			buildPhases = (
 				98CA584C2FA267E30018EDE6 /* Sources */,
 				98CA584D2FA267E30018EDE6 /* Frameworks */,
@@ -61,13 +53,13 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				98CA58522FA267E30018EDE6 /* AR_Text */,
+				98CA58522FA267E30018EDE6 /* PIK_Ordering AR */,
 			);
-			name = AR_Text;
+			name = "PIK_Ordering AR";
 			packageProductDependencies = (
 			);
-			productName = AR_Text;
-			productReference = 98CA58502FA267E30018EDE6 /* AR_Text.app */;
+			productName = "PIK_Ordering AR";
+			productReference = 98992E782FBC27F600968158 /* PIK_Ordering AR.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -85,7 +77,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 98CA584B2FA267E30018EDE6 /* Build configuration list for PBXProject "AR_Text" */;
+			buildConfigurationList = 98CA584B2FA267E30018EDE6 /* Build configuration list for PBXProject "PIK_Ordering AR" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -95,11 +87,11 @@
 			mainGroup = 98CA58472FA267E30018EDE6;
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
-			productRefGroup = 98CA58512FA267E30018EDE6 /* Products */;
+			productRefGroup = 98CA58472FA267E30018EDE6;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				98CA584F2FA267E30018EDE6 /* AR_Text */,
+				98CA584F2FA267E30018EDE6 /* PIK_Ordering AR */,
 			);
 		};
 /* End PBXProject section */
@@ -251,8 +243,10 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = W2587FZ46X;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "需要使用相机来体验 ​AR 功能";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -266,6 +260,9 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "com.QT.AR-Text";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -284,6 +281,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "需要使用相机来体验 ​AR 功能";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -297,6 +295,9 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "com.QT.AR-Text";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -309,7 +310,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		98CA584B2FA267E30018EDE6 /* Build configuration list for PBXProject "AR_Text" */ = {
+		98CA584B2FA267E30018EDE6 /* Build configuration list for PBXProject "PIK_Ordering AR" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				98CA58592FA267E40018EDE6 /* Debug */,
@@ -318,7 +319,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		98CA585B2FA267E40018EDE6 /* Build configuration list for PBXNativeTarget "AR_Text" */ = {
+		98CA585B2FA267E40018EDE6 /* Build configuration list for PBXNativeTarget "PIK_Ordering AR" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				98CA585C2FA267E40018EDE6 /* Debug */,
