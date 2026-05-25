@@ -33,6 +33,10 @@ struct ContentView: View {
     @State private var selectedModelName: String? = "Cabbage"
     @State private var selectedUnit: String = "g"
     
+    // Cabbage individual IDs for mockup fidelity
+    @State private var cabbageIndividualIds: [String] = ["6248923734939", "424893758239", "734892305821"]
+    @State private var activeIndividualIndex: Int = 0
+    
     private let fallbackModels = ["Cabbage"]
     
     private var panelOpacity: Double {
@@ -82,7 +86,7 @@ struct ContentView: View {
             }
             
             // Set defaults in store for cabbage
-            store.productId = "cabbage"
+            store.productId = "cabbage-\(cabbageIndividualIds[activeIndividualIndex])"
             store.modelName = "Cabbage"
         }
         .onChange(of: viewMode) { _, newMode in
@@ -135,12 +139,12 @@ private extension ContentView {
                     HStack {
                         Spacer()
                         Text("내 농산물 선택하기")
-                            .font(.system(size: 20, weight: .bold))
+                            .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.black)
                         Spacer()
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 60)
+                    .padding(.top, 22)
                     
                     // Floating scale badge in object mode
                     if abs(currentScale - 1.0) > 0.02 {
@@ -295,8 +299,15 @@ private extension ContentView {
         VStack(spacing: 16) {
             if viewMode == .object {
                 // Object mode specifications — flat layout, no card
-                VStack(spacing: 14) {
+                VStack(spacing: 0) {
+                    // Product identifier in lowercase, centered, exactly below the 3D model
+                    Text("\((selectedModelName ?? "cabbage").lowercased())-\(cabbageIndividualIds[activeIndividualIndex])")
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(Color(red: 0.639, green: 0.655, blue: 0.714)) // #A3A7B6
+                        .padding(.bottom, 18)
+                    
                     TrustDataGrid()
+                        .padding(.bottom, 76) // Perfectly symmetrical gap matching the button-to-bottom edge distance
                     
                     Button {
                         hasPlacedObject = false
@@ -310,9 +321,8 @@ private extension ContentView {
                             .background(Color(red: 0.28, green: 0.29, blue: 0.34), in: RoundedRectangle(cornerRadius: 12))
                     }
                 }
-                .padding(.vertical, 20)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 34)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 52) // Symmetrical bottom safe margin elevated to 52pt
             } else {
                 // AR View Panel
                 if hasPlacedObject {
@@ -911,47 +921,59 @@ private extension ContentView {
     
     var centerGalleryDecorations: some View {
         ZStack {
+            // Interactive circular navigation buttons matching high-fidelity mockup
             HStack {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 24, weight: .light))
-                    .foregroundStyle(.gray.opacity(0.3))
-                    .shadow(color: .black.opacity(0.1), radius: 2, x: 0, y: 1)
-                    .padding(.leading, 30)
+                Button {
+                    cycleModel(forward: false)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.639, green: 0.655, blue: 0.714))
+                        .frame(width: 44, height: 44)
+                        .background(Color.white, in: Circle())
+                        .shadow(color: .black.opacity(0.08), radius: 6, x: 0, y: 3)
+                }
+                .padding(.leading, 24)
+                
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 24, weight: .light))
-                    .foregroundStyle(.gray.opacity(0.3))
-                    .shadow(color: .black.opacity(0.1), radius: 2, x: 0, y: 1)
-                    .padding(.trailing, 30)
+                
+                Button {
+                    cycleModel(forward: true)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.639, green: 0.655, blue: 0.714))
+                        .frame(width: 44, height: 44)
+                        .background(Color.white, in: Circle())
+                        .shadow(color: .black.opacity(0.08), radius: 6, x: 0, y: 3)
+                }
+                .padding(.trailing, 24)
             }
+            .offset(y: -28) // Shifts chevrons to horizontal centerline area
             
+            // Swipe rotation hint - styled as premium translucent gray glassmorphism capsule
             VStack(spacing: 0) {
                 Spacer()
                 
-                // Swipe-to-rotate hint at vertical center of 3D model
                 if showSwipeHint {
-                    HStack(spacing: 6) {
-                        Image(systemName: "hand.point.up.left.fill")
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 13, weight: .medium))
                         Text("손가락으로 돌려보세요 (Swipe to Rotate)")
+                            .font(.system(size: 12, weight: .medium))
                     }
-                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .background(Color.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(Color(red: 0.2, green: 0.2, blue: 0.2).opacity(0.35), in: Capsule())
                     .transition(.opacity)
                 }
                 
                 Spacer()
-                
-                // Product identifier below 3D model
-                Text("Cabbage-6248923734939")
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(Color(red: 0.639, green: 0.655, blue: 0.714)) // #A3A7B6
-                    .padding(.bottom, UIScreen.main.bounds.height * 0.28)
             }
+            .allowsHitTesting(false) // Swipe hint itself passes through drag gestures
+            .offset(y: -28) // Center swipe hint with 0.035m cabbage
         }
-        .allowsHitTesting(false)
         .onAppear {
             scheduleHideSwipeHint()
         }
@@ -965,6 +987,20 @@ private extension ContentView {
 
 // MARK: - Actions
 private extension ContentView {
+    func cycleModel(forward: Bool) {
+        if forward {
+            activeIndividualIndex = (activeIndividualIndex + 1) % cabbageIndividualIds.count
+        } else {
+            activeIndividualIndex = (activeIndividualIndex - 1 + cabbageIndividualIds.count) % cabbageIndividualIds.count
+        }
+        
+        // Update store value for active individual
+        store.productId = "cabbage-\(cabbageIndividualIds[activeIndividualIndex])"
+        
+        // Premium system haptic response
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+    
     func clearModel() {
         NotificationCenter.default.post(name: .clearAll, object: nil)
         hasPlacedObject = false

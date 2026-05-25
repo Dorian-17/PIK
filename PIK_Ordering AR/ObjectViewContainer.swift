@@ -338,7 +338,7 @@ struct ObjectViewContainer: UIViewRepresentable {
                     rot.addChild(entity)
 
                     let viewingDistance = max(targetSize * 2.5, 0.5)
-                    let pos = AnchorEntity(world: [0, 0, -viewingDistance])
+                    let pos = AnchorEntity(world: [0, 0.035, -viewingDistance])
                     pos.addChild(rot)
 
                     arView.scene.addAnchor(pos)

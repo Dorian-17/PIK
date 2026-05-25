@@ -7,10 +7,10 @@ import SwiftUI
 
 struct TrustDataGrid: View {
     var body: some View {
-        HStack(spacing: 6) {
-            DataColumn(label: "아삭도", value: "99%")
-            DataColumn(label: "맛 밀도", value: "96%")
-            DataColumn(label: "신선도 유지력", value: "98%")
+        HStack(spacing: 12) {
+            DataColumn(label: "아삭도", value: "98%")
+            DataColumn(label: "맛 밀도", value: "98%")
+            DataColumn(label: "신선도 유지력", value: "97%")
             DataColumn(label: "안심 세척도", value: "100%(Pass)")
         }
     }
@@ -22,19 +22,19 @@ private struct DataColumn: View {
     
     var body: some View {
         VStack(spacing: 8) {
-            // Label row — fixed height so all labels align horizontally
+            // Label pill — light gray background #F4F5F8 with slightly rounded corners
             Text(label)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.black) // #000000
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color(red: 0.05, green: 0.05, blue: 0.05))
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
                 .frame(maxWidth: .infinity)
-                .frame(height: 28)
-                .background(Color(red: 0.96, green: 0.96, blue: 0.96), in: RoundedRectangle(cornerRadius: 6))
+                .frame(height: 26)
+                .background(Color(red: 0.957, green: 0.961, blue: 0.973), in: RoundedRectangle(cornerRadius: 6))
             
-            // Value row — fixed height so all values align horizontally
+            // Value row — centered and spaced nicely
             Text(value)
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Color(red: 0.388, green: 0.396, blue: 0.443)) // #636571
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
