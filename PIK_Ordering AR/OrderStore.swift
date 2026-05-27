@@ -34,11 +34,11 @@ class OrderStore {
     
     // 用户操作状态
     var activeStage: OrderingStage = .aiPrep
-    var selectedPrepStyle: String = "샐러드용 (채썰기)"
+    var selectedPrepStyle: String = "토핑용 (슬라이스)"
     var selectedRefObject: String = "종이컵 (100g)"
     
     var cuttingMode: CuttingMode = .custom // Default to custom cutting for our step-by-step flow
-    var thicknessMm: Float = 1.5    // mm, 1–20. Default 1.5mm (salad shredding range min)
+    var thicknessMm: Float = 55.0
     var weightG: Float = 200.0      // grams (primary weight input, default 200g)
     
     // AR 参照物 (mapped to selectedRefObject in stage 4)
@@ -63,4 +63,3 @@ class OrderStore {
         PhysicsEngine.computeServings(weightG: weightG)
     }
 }
-

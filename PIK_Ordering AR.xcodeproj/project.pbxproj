@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXFileReference section */
-		98992E782FBC27F600968158 /* PIK_Ordering AR.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "PIK_Ordering AR.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		98992E782FBC27F600968158 /* PIK.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PIK.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -33,16 +33,16 @@
 			isa = PBXGroup;
 			children = (
 				98CA58522FA267E30018EDE6 /* PIK_Ordering AR */,
-				98992E782FBC27F600968158 /* PIK_Ordering AR.app */,
+				98992E782FBC27F600968158 /* PIK.app */,
 			);
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		98CA584F2FA267E30018EDE6 /* PIK_Ordering AR */ = {
+		98CA584F2FA267E30018EDE6 /* PIK */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 98CA585B2FA267E40018EDE6 /* Build configuration list for PBXNativeTarget "PIK_Ordering AR" */;
+			buildConfigurationList = 98CA585B2FA267E40018EDE6 /* Build configuration list for PBXNativeTarget "PIK" */;
 			buildPhases = (
 				98CA584C2FA267E30018EDE6 /* Sources */,
 				98CA584D2FA267E30018EDE6 /* Frameworks */,
@@ -55,11 +55,11 @@
 			fileSystemSynchronizedGroups = (
 				98CA58522FA267E30018EDE6 /* PIK_Ordering AR */,
 			);
-			name = "PIK_Ordering AR";
+			name = PIK;
 			packageProductDependencies = (
 			);
 			productName = "PIK_Ordering AR";
-			productReference = 98992E782FBC27F600968158 /* PIK_Ordering AR.app */;
+			productReference = 98992E782FBC27F600968158 /* PIK.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -91,7 +91,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				98CA584F2FA267E30018EDE6 /* PIK_Ordering AR */,
+				98CA584F2FA267E30018EDE6 /* PIK */,
 			);
 		};
 /* End PBXProject section */
@@ -319,7 +319,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		98CA585B2FA267E40018EDE6 /* Build configuration list for PBXNativeTarget "PIK_Ordering AR" */ = {
+		98CA585B2FA267E40018EDE6 /* Build configuration list for PBXNativeTarget "PIK" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				98CA585C2FA267E40018EDE6 /* Debug */,

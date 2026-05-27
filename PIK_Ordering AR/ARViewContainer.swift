@@ -99,7 +99,6 @@ struct ARViewContainer: UIViewRepresentable {
         let weight = store.weightG
         
         var stateChanged = false
-        var sliderChanged = false
         
         if coord.currentMode != mode || coord.currentStage != stage || coord.currentStyle != style {
             coord.currentMode = mode
@@ -108,22 +107,34 @@ struct ARViewContainer: UIViewRepresentable {
             stateChanged = true
         }
         
-        if coord.currentPieces != pieces || coord.currentThickness != thickness || coord.currentWeight != weight {
+        let piecesChanged = coord.currentPieces != pieces
+        let thicknessChanged = coord.currentThickness != thickness
+        let weightChanged = coord.currentWeight != weight
+        let valueChanged = piecesChanged || thicknessChanged || weightChanged
+        
+        if valueChanged {
             coord.currentPieces = pieces
             coord.currentThickness = thickness
             coord.currentWeight = weight
-            sliderChanged = true
         }
         
+        var refChanged = false
         if coord.currentRef != ref {
             coord.currentRef = ref
             coord.updateReferenceObject(activeRef: ref)
+            refChanged = true
         }
         
-        if stateChanged {
+        if stateChanged || refChanged {
             coord.updateSlices(pieces: pieces, thicknessMm: thickness, mode: mode, stage: stage, style: style, animated: true)
-        } else if sliderChanged {
+        } else if piecesChanged || weightChanged {
             coord.updateSlices(pieces: pieces, thicknessMm: thickness, mode: mode, stage: stage, style: style, animated: false)
+        } else if thicknessChanged {
+            coord.updateSliceTransforms(animated: false)
+        }
+
+        if weightChanged && ref != "none" {
+            coord.updateReferenceObject(activeRef: ref)
         }
         
         if let name = modelName, coord.currentModelName != name {
@@ -154,6 +165,151 @@ struct ARViewContainer: UIViewRepresentable {
         
         /// Controls whether auto-place has been attempted in this cycle
         var hasAttemptedAutoPlace = false
+
+        // Cache bounds for each model template to prevent mesh calculation jitter
+        var cachedBounds: [String: (center: SIMD3<Float>, extents: SIMD3<Float>)] = [:]
+        
+        // Nested high-precision container to link slices to the ARPlaneAnchor origin smoothly
+        var modelContainer: Entity?
+        
+        func getCachedBounds(for entity: ModelEntity, name: String) -> (center: SIMD3<Float>, extents: SIMD3<Float>) {
+            if let cached = cachedBounds[name] {
+                return cached
+            }
+            let bounds = entity.visualBounds(relativeTo: entity)
+            let val = (bounds.center, bounds.extents)
+            cachedBounds[name] = val
+            print("[AR] Cached bounds for \(name): center=\(bounds.center), extents=\(bounds.extents)")
+            return val
+        }
+
+        enum PrepModelKind {
+            case whole
+            case cube
+            case square
+            case slice
+            case mince
+        }
+
+        func prepModelKind(for style: String, isWhole: Bool) -> PrepModelKind {
+            if isWhole { return .whole }
+            if style.contains("찌개용") || style.contains("깍둑썰기") { return .cube }
+            if style.contains("볶음용") || style.contains("네모썰기") || style.contains("채썰기") { return .square }
+            if style.contains("토핑용") || style.contains("슬라이스") { return .slice }
+            if style.contains("다짐용") || style.contains("다지기") { return .mince }
+            return .slice
+        }
+
+        func targetModelName(baseName: String, style: String, isWhole: Bool) -> String {
+            guard !isWhole else { return baseName }
+            switch prepModelKind(for: style, isWhole: isWhole) {
+            case .whole:
+                return baseName
+            case .cube:
+                return "\(baseName)_Cube"
+            case .square:
+                return "\(baseName)_Square"
+            case .slice:
+                return "\(baseName)_Slice"
+            case .mince:
+                return "\(baseName)_Mince"
+            }
+        }
+
+        func isLoosePileStyle(_ style: String) -> Bool {
+            let kind = prepModelKind(for: style, isWhole: false)
+            return kind == .square || kind == .slice
+        }
+
+        func normalizedScale(for extents: SIMD3<Float>, targetName: String, isWhole: Bool) -> Float {
+            let maxDim = max(extents.x, max(extents.y, extents.z))
+            guard maxDim > 0 else { return 1.0 }
+            
+            let targetMaxDim: Float
+            if isWhole {
+                targetMaxDim = 0.20
+            } else if targetName.hasSuffix("_Cube") {
+                targetMaxDim = 0.115
+            } else if targetName.hasSuffix("_Square") {
+                targetMaxDim = 0.105
+            } else if targetName.hasSuffix("_Slice") {
+                targetMaxDim = 0.135
+            } else if targetName.hasSuffix("_Mince") {
+                targetMaxDim = 0.105
+            } else {
+                targetMaxDim = 0.095
+            }
+
+            return targetMaxDim / maxDim
+        }
+
+        func clamped(_ value: Float, _ lower: Float, _ upper: Float) -> Float {
+            min(max(value, lower), upper)
+        }
+
+        func tuningRange(for kind: PrepModelKind) -> ClosedRange<Float> {
+            switch kind {
+            case .whole:
+                return 0.0...1.0
+            case .cube:
+                return 10.0...35.0
+            case .square:
+                return 30.0...100.0
+            case .slice:
+                return 25.0...95.0
+            case .mince:
+                return 60.0...140.0
+            }
+        }
+
+        func tuningProgress(_ value: Float, kind: PrepModelKind) -> Float {
+            let range = tuningRange(for: kind)
+            let span = max(0.001, range.upperBound - range.lowerBound)
+            return clamped((value - range.lowerBound) / span, 0.0, 1.0)
+        }
+
+        func modelScaleVector(baseScale: Float, thicknessMm: Float, kind: PrepModelKind, extents: SIMD3<Float>) -> SIMD3<Float> {
+            let progress = tuningProgress(thicknessMm, kind: kind)
+            switch kind {
+            case .whole:
+                return SIMD3<Float>(repeating: baseScale)
+            case .cube:
+                let factor = 0.70 + (1.55 - 0.70) * progress
+                return SIMD3<Float>(repeating: baseScale * factor)
+            case .square:
+                let factor = 0.65 + (1.70 - 0.65) * progress
+                var scale = SIMD3<Float>(repeating: baseScale)
+                if extents.x >= extents.z {
+                    scale.x *= factor
+                } else {
+                    scale.z *= factor
+                }
+                return scale
+            case .slice:
+                let factor = 0.60 + (1.85 - 0.60) * progress
+                return SIMD3<Float>(baseScale, baseScale * factor, baseScale)
+            case .mince:
+                let density = 0.72 + (1.35 - 0.72) * progress
+                let footprint = clamped(1.0 / density, 0.82, 1.24)
+                let height = clamped(0.92 + (density - 1.0) * 0.55, 0.84, 1.20)
+                return SIMD3<Float>(baseScale * footprint, baseScale * height, baseScale * footprint)
+            }
+        }
+
+        func normalizedReferenceScale(for entity: Entity, targetHeight: Float? = nil, targetMaxDim: Float? = nil) -> (scale: Float, groundY: Float) {
+            let bounds = entity.visualBounds(relativeTo: entity)
+            let maxDim = max(bounds.extents.x, max(bounds.extents.y, bounds.extents.z))
+            let rawScale: Float
+            if let targetHeight, bounds.extents.y > 0 {
+                rawScale = targetHeight / bounds.extents.y
+            } else if let targetMaxDim, maxDim > 0 {
+                rawScale = targetMaxDim / maxDim
+            } else {
+                rawScale = 1.0
+            }
+            let y = (-bounds.center.y + bounds.extents.y / 2) * rawScale
+            return (rawScale, y)
+        }
 
         var currentPieces: Int = 1
         var currentThickness: Float = 5.0
@@ -202,7 +358,7 @@ struct ARViewContainer: UIViewRepresentable {
                 let results = raycast(from: center, in: arView)
                 if let result = results.first {
                     // Surface found — place immediately (placeObject handles state)
-                    placeObject(at: result.worldTransform, animated: true)
+                    placeObject(at: result.worldTransform, anchor: result.anchor, animated: true)
                     return
                 }
             }
@@ -222,6 +378,7 @@ struct ARViewContainer: UIViewRepresentable {
                 arView?.scene.removeAnchor(currentAnchor)
             }
             currentAnchor = nil
+            modelContainer = nil
             currentEntity = nil
             currentSlices.removeAll()
 
@@ -266,7 +423,7 @@ struct ARViewContainer: UIViewRepresentable {
 
         /// Places the 3D model at the given world-space transform on a detected surface.
         /// - Parameter animated: if true, the model scales in from 0 → 1.0 with a spring entrance.
-        func placeObject(at transform: simd_float4x4, animated: Bool = false) {
+        func placeObject(at transform: simd_float4x4, anchor: ARAnchor? = nil, animated: Bool = false) {
             guard let arView, let name = modelName, !isPlacingModel else { return }
             isPlacingModel = true
             parent.arState = .placing
@@ -279,22 +436,37 @@ struct ARViewContainer: UIViewRepresentable {
                         // Ensure template starts at identity scale for correct measurement
                         template.scale = SIMD3(repeating: 1.0)
                         
-                        let bounds = template.visualBounds(relativeTo: template)
+                        let bounds = self.getCachedBounds(for: template, name: name)
                         let extents = bounds.extents
                         let maxDim = max(extents.x, max(extents.y, extents.z))
                         self.maxDim = maxDim > 0 ? maxDim : 1.0
-                        self.autoScale = 1.0
+                        self.autoScale = self.normalizedScale(for: extents, targetName: name, isWhole: true)
                         self.modelCenter = bounds.center
                         self.currentScale = 1.0
                         self.parent.currentScale = 1.0
                         
-                        print("[AR] Placed: extents=\(extents) m, center=\(bounds.center), maxDim=\(String(format: "%.3f", maxDim)) m — 1:1 scale")
+                        print("[AR] Placed: extents=\(extents) m, center=\(bounds.center), maxDim=\(String(format: "%.3f", maxDim)) m, normalizedScale=\(String(format: "%.3f", self.autoScale))")
                         
                         self.baseEntityTemplate = template
 
-                        let anchor = AnchorEntity(world: transform)
-                        arView.scene.addAnchor(anchor)
-                        self.currentAnchor = anchor
+                        // High-precision Plane Locking using ARPlaneAnchor tracking
+                        let anchorEntity: AnchorEntity
+                        let container = Entity()
+                        if let planeAnchor = anchor {
+                            anchorEntity = AnchorEntity(anchor: planeAnchor)
+                            // Calculate local transform relative to plane anchor's coordinate origin
+                            let localMatrix = simd_mul(simd_inverse(planeAnchor.transform), transform)
+                            container.transform = Transform(matrix: localMatrix)
+                        } else {
+                            anchorEntity = AnchorEntity(world: transform)
+                            container.transform = .identity
+                        }
+                        
+                        arView.scene.addAnchor(anchorEntity)
+                        anchorEntity.addChild(container)
+                        
+                        self.currentAnchor = anchorEntity
+                        self.modelContainer = container
                         
                         self.updateSlices(pieces: self.parent.store.pieces,
                                           thicknessMm: self.parent.store.thicknessMm,
@@ -325,34 +497,21 @@ struct ARViewContainer: UIViewRepresentable {
         func updateSliceTransforms(animated: Bool = false, duration: TimeInterval = 0.3) {
             guard !currentSlices.isEmpty, let template = baseEntityTemplate else { return }
 
-            let bounds = template.visualBounds(relativeTo: template)
-            let extentsY = bounds.extents.y
-
             self.autoScale = 1.0
             let combinedScale = currentScale * autoScale
-            let newScale = SIMD3<Float>(repeating: combinedScale)
 
             let isWhole = (currentStage == .aiPrep)
             let is4Quarter = !isWhole && currentStyle.contains("4등분")
-            let isSalad = !isWhole && currentStyle.contains("샐러드용")
-
-            // --- Salad: Non-uniform Lattice Deformation ---
-            // Y-axis (thickness of the flat piece) responds to slider; X/Z locked
-            let saladFocusScale: Float = 3.0  // Large focused view for clear visibility
-            let saladThicknessAxis = saladFocusScale * (currentThickness / 10.0) // thickness-driven Y
+            let prepKind = prepModelKind(for: currentStyle, isWhole: isWhole)
+            let activeTemplateName = targetModelName(baseName: modelName ?? "Cabbage", style: currentStyle, isWhole: isWhole)
+            let (activeCenter, activeExtents) = getCachedBounds(for: template, name: activeTemplateName)
+            let baseModelScale = self.normalizedScale(for: activeExtents, targetName: activeTemplateName, isWhole: isWhole) * currentScale
+            let finalScaleVector = modelScaleVector(baseScale: baseModelScale,
+                                                    thicknessMm: currentThickness,
+                                                    kind: prepKind,
+                                                    extents: activeExtents)
             
-            let finalScaleVector: SIMD3<Float>
-            if isSalad && currentStage == .thickness {
-                // Step 2: Focused single-piece close-up with Y-axis deformation
-                finalScaleVector = SIMD3<Float>(saladFocusScale, saladThicknessAxis, saladFocusScale)
-            } else if isSalad {
-                // Step 3/4: Inherit the deformed shape at a normal working scale (1.5x)
-                let inheritScale: Float = 1.5
-                let inheritThickness = inheritScale * (currentThickness / 10.0)
-                finalScaleVector = SIMD3<Float>(inheritScale, inheritThickness, inheritScale)
-            } else {
-                finalScaleVector = SIMD3<Float>(repeating: combinedScale)
-            }
+            self.autoScale = baseModelScale
 
             if is4Quarter && currentSlices.count >= 4 {
                 let thicknessM = currentThickness / 1000.0
@@ -374,22 +533,18 @@ struct ARViewContainer: UIViewRepresentable {
                 return
             }
 
-            let actualTargetPieces = isWhole ? 1 : (isSalad && currentStage == .thickness ? 1 : currentPieces)
+            let isFocusedStage = (currentStage == .thickness)
+            let actualTargetPieces = isWhole ? 1 : (isFocusedStage ? 1 : currentPieces)
             
             let offsets: [SIMD3<Float>]
-            if isWhole {
-                offsets = [SIMD3<Float>(0,0,0)]
-            } else if isSalad && currentStage == .thickness {
-                // Stage 2: Single piece centered, no offset
+            if isWhole || isFocusedStage {
                 offsets = [SIMD3<Float>(0,0,0)]
             } else {
                 offsets = PhysicsEngine.compute3DOffsets(count: actualTargetPieces, thicknessMm: currentThickness, style: currentStyle)
             }
             
-            // Use active piece bounds for proper grounding
-            let activeBounds = currentSlices.first?.visualBounds(relativeTo: currentSlices.first) ?? template.visualBounds(relativeTo: template)
-            let activeCenter = activeBounds.center
-            let activeExtentsY = activeBounds.extents.y
+            // Lock grounding calculations to cached static identity-scale dimensions (eliminates AABB rotation loops)
+            let activeExtentsY = activeExtents.y
             
             // Use Y component of scale for position grounding (Y is always the "height" axis)
             let groundingScale = finalScaleVector.y
@@ -398,9 +553,9 @@ struct ARViewContainer: UIViewRepresentable {
                 let slice = currentSlices[i]
 
                 let basePos = SIMD3<Float>(
-                    -activeCenter.x * finalScaleVector.x,
+                    -activeCenter.x * baseModelScale,
                     (-activeCenter.y + activeExtentsY / 2) * groundingScale,
-                    -activeCenter.z * finalScaleVector.z
+                    -activeCenter.z * baseModelScale
                 )
 
                 let targetPos = basePos + (isWhole ? .zero : offsets[i])
@@ -418,46 +573,44 @@ struct ARViewContainer: UIViewRepresentable {
         }
         
         func updateSlices(pieces: Int, thicknessMm: Float, mode: CuttingMode, stage: OrderingStage, style: String, animated: Bool = false) {
-            guard let anchor = currentAnchor, let baseTemplate = baseEntityTemplate else { return }
+            guard let container = modelContainer, let baseTemplate = baseEntityTemplate else { return }
 
             Task { @MainActor in
+                self.sliceBasePositions.removeAll()
+
                 let isWhole = (stage == .aiPrep)
                 let is4Quarter = !isWhole && style.contains("4등분")
-                let isSalad = !isWhole && style.contains("샐러드용")
+                let prepKind = self.prepModelKind(for: style, isWhole: isWhole)
+                let isLoosePile = !isWhole && self.isLoosePileStyle(style)
                 let targetPieces = isWhole ? 1 : pieces
 
-                // Determine which template to use
+                // Determine which template to use (Try loading high-quality dedicated models first)
                 var activeTemplate = baseTemplate
-                if isSalad {
-                    do {
-                        activeTemplate = try await ModelLoader.shared.loadModel(named: "Cabbage_01")
-                    } catch {
-                        print("[AR] Failed to load Cabbage_01: \(error)")
-                        activeTemplate = baseTemplate
-                    }
-                }
-
-                // --- Salad: Non-uniform Lattice Deformation ---
-                let saladFocusScale: Float = 3.0  // Large focused view for Step 2
-                let saladThicknessAxis = saladFocusScale * (thicknessMm / 10.0)
+                let baseName = self.modelName ?? "Cabbage"
+                let targetName = self.targetModelName(baseName: baseName, style: style, isWhole: isWhole)
                 
-                let finalScaleVector: SIMD3<Float>
-                if isSalad && stage == .thickness {
-                    // Step 2: Focused close-up, Y-axis = thickness-driven
-                    finalScaleVector = SIMD3<Float>(saladFocusScale, saladThicknessAxis, saladFocusScale)
-                } else if isSalad {
-                    // Step 3/4: Inherit deformed shape at normal working scale (1.5x)
-                    let inheritScale: Float = 1.5
-                    let inheritThickness = inheritScale * (thicknessMm / 10.0)
-                    finalScaleVector = SIMD3<Float>(inheritScale, inheritThickness, inheritScale)
+                if targetName != baseName {
+                    do {
+                        activeTemplate = try await ModelLoader.shared.loadModel(named: targetName)
+                        activeTemplate.name = targetName
+                    } catch {
+                        print("[AR] Specific style model \(targetName).usdz not found: \(error). Falling back to base model scaling.")
+                        activeTemplate = baseTemplate
+                        activeTemplate.name = baseName
+                    }
                 } else {
-                    finalScaleVector = SIMD3<Float>(repeating: currentScale)
+                    activeTemplate.name = baseName
                 }
 
-                let bounds = activeTemplate.visualBounds(relativeTo: activeTemplate)
-                let extentsY = bounds.extents.y
+                let (activeCenter, activeExtents) = self.getCachedBounds(for: activeTemplate, name: targetName)
+                let extentsY = activeExtents.y
+                let baseModelScale = self.normalizedScale(for: activeExtents, targetName: targetName, isWhole: isWhole) * currentScale
+                let finalScaleVector = self.modelScaleVector(baseScale: baseModelScale,
+                                                             thicknessMm: thicknessMm,
+                                                             kind: prepKind,
+                                                             extents: activeExtents)
 
-                self.autoScale = 1.0
+                self.autoScale = baseModelScale
                 
                 // Entrance animation: start from tiny, spring to full size
                 let initialScaleVec: SIMD3<Float> = animated ? SIMD3<Float>(repeating: 0.01) : finalScaleVector
@@ -467,21 +620,21 @@ struct ARViewContainer: UIViewRepresentable {
                     for slice in currentSlices { slice.removeFromParent() }
                     currentSlices.removeAll()
                     
-                    let radius = max(bounds.extents.x, bounds.extents.z) / 2.0
+                    let radius = max(activeExtents.x, activeExtents.z) / 2.0
                     let thicknessM = thicknessMm / 1000.0
-                    let pushDist = (0.005 + thicknessM * 0.5) * currentScale
+                    let pushDist = (0.02 + thicknessM * 0.5)
 
                     for i in 0..<4 {
                         let wedge = CabbagePieceFactory.makeQuarterWedge(radius: radius, height: extentsY, template: activeTemplate)
                         wedge.orientation = simd_quatf(angle: Float(i) * .pi / 2, axis: [0, 1, 0])
-                        wedge.scale = SIMD3<Float>(repeating: animated ? 0.01 : currentScale)
+                        wedge.scale = animated ? SIMD3<Float>(repeating: 0.01) : finalScaleVector
                         wedge.position = .zero
-                        anchor.addChild(wedge)
+                        container.addChild(wedge)
                         currentSlices.append(wedge)
 
                         let centerAngle = Float.pi / 4 + Float(i) * .pi / 2
                         var targetTransform = wedge.transform
-                        targetTransform.scale = SIMD3<Float>(repeating: currentScale)
+                        targetTransform.scale = finalScaleVector
                         targetTransform.translation = SIMD3<Float>(cos(centerAngle) * pushDist, 0, sin(centerAngle) * pushDist)
                         self.sliceBasePositions.append(targetTransform.translation)
                         wedge.move(to: targetTransform, relativeTo: wedge.parent,
@@ -489,7 +642,8 @@ struct ARViewContainer: UIViewRepresentable {
                                    timingFunction: .easeInOut)
                     }
                 } else {
-                    let actualTargetPieces = isWhole ? 1 : (isSalad && stage == .thickness ? 1 : targetPieces)
+                    let isFocusedStage = (stage == .thickness)
+                    let actualTargetPieces = isWhole ? 1 : (isFocusedStage ? 1 : targetPieces)
                     
                     // --- Entity Pooling & Snap Transition ---
                     // Force rebuild if transitioning from Step 2 (1 piece) to Step 3 (150 pieces) to snap instantly
@@ -505,8 +659,9 @@ struct ARViewContainer: UIViewRepresentable {
                         // Add missing slices
                         for _ in 0..<diff {
                             let slice = activeTemplate.clone(recursive: true)
+                            slice.name = activeTemplate.name
                             slice.scale = initialScaleVec // Either tiny (if animated) or final scale
-                            anchor.addChild(slice)
+                            container.addChild(slice)
                             currentSlices.append(slice)
                         }
                     } else if diff < 0 {
@@ -519,49 +674,38 @@ struct ARViewContainer: UIViewRepresentable {
                     }
                     
                     let offsets: [SIMD3<Float>]
-                    if isWhole {
-                        offsets = [SIMD3<Float>(0,0,0)]
-                    } else if isSalad && stage == .thickness {
-                        // Stage 2: Single piece frontal view, no offset
+                    if isWhole || isFocusedStage {
                         offsets = [SIMD3<Float>(0,0,0)]
                     } else {
                         // Stage 3/4: Gravity-cascade matrix stacking
-                        offsets = PhysicsEngine.compute3DOffsets(count: actualTargetPieces, thicknessMm: thicknessMm, style: style, containerRef: self.currentRef, weightG: self.currentWeight)
+                        offsets = PhysicsEngine.compute3DOffsets(count: actualTargetPieces, thicknessMm: thicknessMm, style: style, containerRef: self.currentRef, weightG: self.parent.store.weightG)
                     }
 
-                    let activeCenter = bounds.center
                     let groundingScale = finalScaleVector.y
-
                     for i in 0..<actualTargetPieces {
                         let slice = currentSlices[i]
 
                         let basePos: SIMD3<Float>
-                        if isSalad && stage == .thickness {
-                            // Absolute static lock at origin to prevent ANY jitter from dynamic pivot scaling
-                            basePos = SIMD3<Float>(0, 0, 0)
-                        } else {
-                            let basePosY = (-activeCenter.y + extentsY / 2) * groundingScale
-                            basePos = SIMD3<Float>(
-                                -activeCenter.x * finalScaleVector.x,
-                                basePosY,
-                                -activeCenter.z * finalScaleVector.z
-                            )
-                        }
+                        let basePosY = (-activeCenter.y + extentsY / 2) * groundingScale
+                        basePos = SIMD3<Float>(
+                            -activeCenter.x * baseModelScale,
+                            basePosY,
+                            -activeCenter.z * baseModelScale
+                        )
 
                         var targetTransform = slice.transform
                         targetTransform.scale = finalScaleVector
                         targetTransform.translation = isWhole ? basePos : basePos + offsets[i]
                         self.sliceBasePositions.append(targetTransform.translation)
 
-                        // For salad Step 3/4: add random rotation for rigid-body stacking look
-                        if isSalad && stage != .thickness {
-                            let randomYaw = Float.random(in: 0...(2 * .pi))
-                            let randomPitch = Float.random(in: -0.35...0.35)
-                            let randomRoll = Float.random(in: -0.35...0.35)
-                            
-                            let qPitch = simd_quatf(angle: randomPitch, axis: SIMD3<Float>(1,0,0))
-                            let qYaw   = simd_quatf(angle: randomYaw, axis: SIMD3<Float>(0,1,0))
-                            let qRoll  = simd_quatf(angle: randomRoll, axis: SIMD3<Float>(0,0,1))
+                        if isLoosePile {
+                            let yaw = Float((i * 37) % 360) * .pi / 180
+                            let pitch = (Float((i * 17) % 21) - 10) * .pi / 180
+                            let roll = (Float((i * 29) % 25) - 12) * .pi / 180
+
+                            let qPitch = simd_quatf(angle: pitch, axis: SIMD3<Float>(1,0,0))
+                            let qYaw   = simd_quatf(angle: yaw, axis: SIMD3<Float>(0,1,0))
+                            let qRoll  = simd_quatf(angle: roll, axis: SIMD3<Float>(0,0,1))
                             
                             targetTransform.rotation = qYaw * qPitch * qRoll
                         } else {
@@ -588,20 +732,22 @@ struct ARViewContainer: UIViewRepresentable {
                     }
                 }
                 
-                // Local studio lights for consistent model illumination
-                let localDirLight = DirectionalLight()
-                localDirLight.light.intensity = 1800
-                localDirLight.light.color = .white
-                localDirLight.look(at: [0, -0.1, 0], from: [0.2, 0.4, 0.2], relativeTo: anchor)
-                anchor.addChild(localDirLight)
-                self.localLights.append(localDirLight)
-                
-                let localFillLight = DirectionalLight()
-                localFillLight.light.intensity = 800
-                localFillLight.light.color = UIColor(red: 0.9, green: 0.95, blue: 1.0, alpha: 1.0)
-                localFillLight.look(at: [0, -0.1, 0], from: [-0.2, 0.3, -0.2], relativeTo: anchor)
-                anchor.addChild(localFillLight)
-                self.localLights.append(localFillLight)
+                if self.localLights.isEmpty {
+                    // Local studio lights for consistent model illumination
+                    let localDirLight = DirectionalLight()
+                    localDirLight.light.intensity = 1800
+                    localDirLight.light.color = .white
+                    localDirLight.look(at: [0, -0.1, 0], from: [0.2, 0.4, 0.2], relativeTo: container)
+                    container.addChild(localDirLight)
+                    self.localLights.append(localDirLight)
+                    
+                    let localFillLight = DirectionalLight()
+                    localFillLight.light.intensity = 800
+                    localFillLight.light.color = UIColor(red: 0.9, green: 0.95, blue: 1.0, alpha: 1.0)
+                    localFillLight.look(at: [0, -0.1, 0], from: [-0.2, 0.3, -0.2], relativeTo: container)
+                    container.addChild(localFillLight)
+                    self.localLights.append(localFillLight)
+                }
                 
                 self.currentPieces = pieces
                 self.currentThickness = thicknessMm
@@ -618,67 +764,107 @@ struct ARViewContainer: UIViewRepresentable {
             for refEntity in referenceEntities { refEntity.removeFromParent() }
             referenceEntities.removeAll()
             
-            guard let anchor = currentAnchor else { return }
+            guard let container = modelContainer else { return }
             
-            if activeRef.contains("종이컵") {
-                // Translucent Paper Cup Volume
-                let mesh = MeshResource.generateCylinder(height: 0.08, radius: 0.035)
-                var material = PhysicallyBasedMaterial()
-                material.baseColor = PhysicallyBasedMaterial.BaseColor(tint: UIColor(white: 0.95, alpha: 0.4)) // Translucent white
-                material.roughness = 0.6 // Frosted paper/plastic feel
-                material.blending = .transparent(opacity: 0.4)
+            Task { @MainActor in
+                var refModel: ModelEntity? = nil
                 
-                let positions = PhysicsEngine.getContainerGrid(weightG: self.currentWeight, ref: activeRef)
-                for pos in positions {
-                    let cup = ModelEntity(mesh: mesh, materials: [material])
-                    cup.position = SIMD3<Float>(pos.x, 0.04, pos.z)
-                    anchor.addChild(cup)
-                    referenceEntities.append(cup)
+                // 1. Attempt to load a real USDZ model for realism
+                do {
+                    if activeRef.contains("종이컵") {
+                        refModel = try await ModelLoader.shared.loadModel(named: "PaperCup")
+                    } else if activeRef == "500원 동전" {
+                        refModel = try await ModelLoader.shared.loadModel(named: "Coin")
+                    } else if activeRef == "카드" {
+                        refModel = try await ModelLoader.shared.loadModel(named: "Card")
+                    } else if activeRef.contains("밥그릇") {
+                        refModel = try await ModelLoader.shared.loadModel(named: "Bowl")
+                    }
+                } catch {
+                    print("[AR] Specific USDZ for \(activeRef) not found. Using procedural fallback.")
                 }
                 
-            } else if activeRef == "500원 동전" {
-                // Photorealistic Metal Coin
-                let mesh = MeshResource.generateCylinder(height: 0.002, radius: 0.01325)
-                var material = PhysicallyBasedMaterial()
-                material.baseColor = PhysicallyBasedMaterial.BaseColor(tint: UIColor(red: 0.85, green: 0.85, blue: 0.88, alpha: 1.0))
-                material.metallic = 1.0 // Full metal
-                material.roughness = 0.2 // Slightly polished
+                // Clear again in case the user rapidly switched while loading
+                if self.currentRef != activeRef { return }
+                for refEntity in self.referenceEntities { refEntity.removeFromParent() }
+                self.referenceEntities.removeAll()
                 
-                let coin = ModelEntity(mesh: mesh, materials: [material])
-                // Placed next to the pile so it doesn't intersect
-                coin.position = SIMD3<Float>(-0.09, 0.001, 0.0)
-                anchor.addChild(coin)
-                referenceEntities.append(coin)
-                
-            } else if activeRef == "카드" {
-                // Photorealistic Plastic Card
-                let mesh = MeshResource.generateBox(width: 0.0856, height: 0.001, depth: 0.054)
-                var material = PhysicallyBasedMaterial()
-                material.baseColor = PhysicallyBasedMaterial.BaseColor(tint: UIColor(red: 0.15, green: 0.2, blue: 0.35, alpha: 0.95))
-                material.roughness = 0.3
-                material.clearcoat = 1.0 // Glossy plastic coating
-                
-                let card = ModelEntity(mesh: mesh, materials: [material])
-                // Placed next to the pile
-                card.position = SIMD3<Float>(-0.11, 0.0005, 0.0)
-                anchor.addChild(card)
-                referenceEntities.append(card)
-                
-            } else if activeRef.contains("밥그릇") {
-                // Translucent Ceramic/Glass Bowl Volume
-                let mesh = MeshResource.generateCylinder(height: 0.06, radius: 0.055)
-                var material = PhysicallyBasedMaterial()
-                material.baseColor = PhysicallyBasedMaterial.BaseColor(tint: UIColor(white: 0.9, alpha: 0.3)) // Translucent glass/ceramic
-                material.roughness = 0.1
-                material.clearcoat = 1.0 // High gloss
-                material.blending = .transparent(opacity: 0.3)
-                
-                let positions = PhysicsEngine.getContainerGrid(weightG: self.currentWeight, ref: activeRef)
-                for pos in positions {
-                    let bowl = ModelEntity(mesh: mesh, materials: [material])
-                    bowl.position = SIMD3<Float>(pos.x, 0.03, pos.z)
-                    anchor.addChild(bowl)
-                    referenceEntities.append(bowl)
+                // 2. Spawn reference objects (either high-quality USDZ or enhanced procedural fallback)
+                if activeRef.contains("종이컵") {
+                    let mesh = MeshResource.generateCylinder(height: 0.08, radius: 0.035)
+                    var material = PhysicallyBasedMaterial()
+                    material.baseColor = PhysicallyBasedMaterial.BaseColor(tint: UIColor(white: 0.95, alpha: 0.8)) // More solid
+                    material.roughness = 0.5
+                    material.blending = .transparent(opacity: 0.8)
+                    
+                    let positions = PhysicsEngine.getContainerGrid(weightG: self.currentWeight, ref: activeRef)
+                    for pos in positions {
+                        let cup = refModel?.clone(recursive: true) ?? ModelEntity(mesh: mesh, materials: [material])
+                        if refModel != nil {
+                            let normalized = self.normalizedReferenceScale(for: cup, targetHeight: 0.08)
+                            cup.scale = SIMD3<Float>(repeating: normalized.scale)
+                            cup.position = SIMD3<Float>(pos.x, normalized.groundY, pos.z)
+                        } else {
+                            cup.position = SIMD3<Float>(pos.x, 0.04, pos.z)
+                        }
+                        container.addChild(cup)
+                        self.referenceEntities.append(cup)
+                    }
+                } else if activeRef == "500원 동전" {
+                    let mesh = MeshResource.generateCylinder(height: 0.002, radius: 0.01325)
+                    var material = PhysicallyBasedMaterial()
+                    material.baseColor = PhysicallyBasedMaterial.BaseColor(tint: UIColor(red: 0.85, green: 0.85, blue: 0.88, alpha: 1.0))
+                    material.metallic = 1.0
+                    material.roughness = 0.2
+	                    
+                    let coin = refModel?.clone(recursive: true) ?? ModelEntity(mesh: mesh, materials: [material])
+                    if refModel != nil {
+                        let normalized = self.normalizedReferenceScale(for: coin, targetMaxDim: 0.0265)
+                        coin.scale = SIMD3<Float>(repeating: normalized.scale)
+                        coin.position = SIMD3<Float>(0.16, normalized.groundY, 0.06)
+                    } else {
+                        coin.position = SIMD3<Float>(0.16, 0.001, 0.06)
+                    }
+                    container.addChild(coin)
+                    self.referenceEntities.append(coin)
+                } else if activeRef == "카드" {
+                    let mesh = MeshResource.generateBox(width: 0.0856, height: 0.001, depth: 0.054)
+                    var material = PhysicallyBasedMaterial()
+                    material.baseColor = PhysicallyBasedMaterial.BaseColor(tint: UIColor(white: 0.15, alpha: 0.95))
+                    material.roughness = 0.3
+                    material.clearcoat = 1.0
+	                    
+                    let card = refModel?.clone(recursive: true) ?? ModelEntity(mesh: mesh, materials: [material])
+                    if refModel != nil {
+                        let normalized = self.normalizedReferenceScale(for: card, targetMaxDim: 0.0856)
+                        card.scale = SIMD3<Float>(repeating: normalized.scale)
+                        card.position = SIMD3<Float>(0.16, normalized.groundY, 0.07)
+                    } else {
+                        card.position = SIMD3<Float>(0.16, 0.0005, 0.07)
+                    }
+                    container.addChild(card)
+                    self.referenceEntities.append(card)
+                } else if activeRef.contains("밥그릇") {
+                    let mesh = MeshResource.generateCylinder(height: 0.06, radius: 0.055)
+                    var material = PhysicallyBasedMaterial()
+                    material.baseColor = PhysicallyBasedMaterial.BaseColor(tint: UIColor(white: 0.9, alpha: 0.6))
+                    material.roughness = 0.1
+                    material.clearcoat = 1.0
+                    material.blending = .transparent(opacity: 0.6)
+                    
+                    let positions = PhysicsEngine.getContainerGrid(weightG: self.currentWeight, ref: activeRef)
+                    for pos in positions {
+                        let bowl = refModel?.clone(recursive: true) ?? ModelEntity(mesh: mesh, materials: [material])
+                        if refModel != nil {
+                            let normalized = self.normalizedReferenceScale(for: bowl, targetHeight: 0.06)
+                            bowl.scale = SIMD3<Float>(repeating: normalized.scale)
+                            bowl.position = SIMD3<Float>(pos.x, normalized.groundY, pos.z)
+                        } else {
+                            bowl.position = SIMD3<Float>(pos.x, 0.03, pos.z)
+                        }
+                        container.addChild(bowl)
+                        self.referenceEntities.append(bowl)
+                    }
                 }
             }
         }
@@ -709,7 +895,7 @@ struct ARViewContainer: UIViewRepresentable {
                         let center = CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)
                         let results = raycast(from: center, in: arView)
                         if let result = results.first {
-                            placeObject(at: result.worldTransform, animated: true)
+                            placeObject(at: result.worldTransform, anchor: result.anchor, animated: true)
                         }
                     }
                 }
